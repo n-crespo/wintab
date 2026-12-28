@@ -90,7 +90,7 @@ impl Metrics {
     pub fn close_button(&self, card: Rect) -> Rect {
         let size = 22.0 * self.scale;
         let inset = 4.0 * self.scale;
-        Rect { x: card.x + inset, y: card.y + inset, w: size, h: size }
+        Rect { x: card.x + card.w - inset - size, y: card.y + inset, w: size, h: size }
     }
 }
 
