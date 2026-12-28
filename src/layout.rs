@@ -18,6 +18,13 @@ impl Rect {
         let (x, y) = (self.x.floor(), self.y.floor());
         Rect { x, y, w: (self.x + self.w).ceil() - x, h: (self.y + self.h).ceil() - y }
     }
+
+    /// The largest whole-pixel rect of the given aspect ratio, centred in `self`.
+    pub fn fit(&self, aspect: f32) -> Rect {
+        let w = self.w.min(self.h * aspect).round();
+        let h = (w / aspect).min(self.h).round();
+        Rect { x: (self.x + (self.w - w) / 2.0).round(), y: (self.y + (self.h - h) / 2.0).round(), w, h }
+    }
 }
 
 /// Sizes in physical pixels.
@@ -26,40 +33,58 @@ pub struct Metrics {
     pub scale: f32,
     pub pad: f32,
     pub gap: f32,
-    /// Slightly less than the corners of a typical app icon, so that the
-    /// curves around it, which grow with each gap, do not get too round.
-    pub icon_radius: f32,
+    /// Corner radius of what is in a card. The curves around it follow it.
+    pub content_radius: f32,
     pub inner: f32,
+    /// Height of what is in a card: an icon or a preview.
+    pub content: f32,
     pub icon: f32,
     /// Height of the line under each row, where the selected title goes.
     pub title: f32,
 }
 
 impl Metrics {
-    pub fn new(scale: f32) -> Self {
+    pub fn new(scale: f32, previews: bool) -> Self {
+        // Windows have smaller corners than app icons. The icon's is slightly
+        // less than its real one, or the curves around it get too round.
+        let (content, icon, content_radius) = if previews { (160.0, 64.0, 8.0) } else { (88.0, 88.0, 16.0) };
         Self {
             scale,
             pad: 10.0 * scale,
             gap: 4.0 * scale,
-            icon_radius: 16.0 * scale,
+            content_radius: content_radius * scale,
             inner: 6.0 * scale,
-            icon: (88.0 * scale).round(),
+            content: (content * scale).round(),
+            icon: (icon * scale).round(),
             title: 26.0 * scale,
         }
     }
 
     pub fn card_radius(&self) -> f32 {
-        self.icon_radius + self.inner
+        self.content_radius + self.inner
     }
 
     pub fn panel_radius(&self) -> f32 {
         self.card_radius() + self.pad
     }
 
+    pub fn content_area(&self, card: Rect) -> Rect {
+        let inset = self.inner;
+        Rect { x: card.x + inset, y: card.y + inset, w: card.w - 2.0 * inset, h: card.h - 2.0 * inset }
+    }
+
     /// Whole pixels, so that the icon is not blurred.
     pub fn icon_area(&self, card: Rect) -> Rect {
-        let size = (card.w - 2.0 * self.inner).round();
-        Rect { x: (card.x + self.inner).round(), y: (card.y + self.inner).round(), w: size, h: size }
+        let area = self.content_area(card);
+        let size = self.icon.min(area.w).min(area.h);
+        Rect { x: area.x + (area.w - size) / 2.0, y: area.y + (area.h - size) / 2.0, w: size, h: size }.fit(1.0)
+    }
+
+    /// The app icon on a preview: centred on its bottom edge, down to the
+    /// edge of the card.
+    pub fn badge(&self, card: Rect) -> Rect {
+        let size = (self.icon / 2.0).min(card.h / 3.0);
+        Rect { x: card.x + (card.w - size) / 2.0, y: card.y + card.h - size, w: size, h: size }.fit(1.0)
     }
 
     pub fn close_button(&self, card: Rect) -> Rect {
@@ -77,23 +102,24 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Picks the largest icon size whose rows fit in `max_w` x `max_h`.
-    pub fn new(count: usize, max_w: f32, max_h: f32, m: &Metrics) -> Self {
-        let mut icon = m.icon;
+    /// Picks the largest content size whose rows fit in `max_w` x `max_h`.
+    pub fn new(aspects: &[f32], max_w: f32, max_h: f32, m: &Metrics) -> Self {
+        let mut content = m.content;
         loop {
-            let card = (icon + 2.0 * m.inner).round();
-            let widths = vec![card; count];
+            let card = (content + 2.0 * m.inner).round();
+            let width = |a: &f32| (a.clamp(0.5, 2.2) * content + 2.0 * m.inner).round();
+            let widths: Vec<f32> = aspects.iter().map(width).collect();
             let limit = max_w - 2.0 * m.pad;
             let rows = pack(&widths, limit, m.gap).len().max(1) as f32;
             // The title line already adds space at the bottom.
             let height = 1.5 * m.pad + rows * (card + m.title) + (rows - 1.0) * m.gap;
-            if height > max_h && icon > 16.0 * m.scale {
-                icon *= 0.95;
+            if height > max_h && content > 16.0 * m.scale {
+                content *= 0.95;
                 continue;
             }
             let row_w = balanced_width(&widths, limit, m.gap);
             // With no cards, leave room for the "No open windows" message.
-            let content = if count == 0 { 240.0 * m.scale } else { row_w };
+            let content = if aspects.is_empty() { 240.0 * m.scale } else { row_w };
             let width = (content + 2.0 * m.pad).min(max_w).ceil();
             let mut layout = Layout { width, height: height.ceil(), cards: Vec::new() };
             layout.place(&widths, card, m);
@@ -177,7 +203,7 @@ mod tests {
     use super::*;
 
     fn layout(n: usize) -> Layout {
-        Layout::new(n, 1300.0, 750.0, &Metrics::new(1.0))
+        Layout::new(&vec![1.0; n], 1300.0, 750.0, &Metrics::new(1.0, false))
     }
 
     #[test]
@@ -198,7 +224,7 @@ mod tests {
 
     #[test]
     fn panel_hugs_a_single_card() {
-        let (l, pad) = (layout(1), Metrics::new(1.0).pad);
+        let (l, pad) = (layout(1), Metrics::new(1.0, false).pad);
         assert!((l.cards[0].x - pad).abs() <= 1.0, "{l:?}");
     }
 
@@ -217,5 +243,19 @@ mod tests {
         assert_eq!(l.vertical(0, false), 8);
         assert_eq!(layout(2).vertical(1, true), 1);
         assert_eq!(layout(0).vertical(0, true), 0);
+    }
+
+    #[test]
+    fn previews_of_any_shape_fit() {
+        let m = Metrics::new(1.0, true);
+        let aspects: Vec<f32> = [0.4, 1.0, 1.6, 3.5].into_iter().cycle().take(30).collect();
+        let l = Layout::new(&aspects, 1300.0, 750.0, &m);
+        assert!(l.width <= 1300.0 && l.height <= 750.0, "{}x{}", l.width, l.height);
+        for (&card, &aspect) in l.cards.iter().zip(&aspects) {
+            let (area, r) = (m.content_area(card), m.content_area(card).fit(aspect));
+            assert!(r.x >= area.x - 1.0 && r.x + r.w <= area.x + area.w + 1.0, "{r:?} in {area:?}");
+            assert!(r.y >= area.y - 1.0 && r.y + r.h <= area.y + area.h + 1.0, "{r:?} in {area:?}");
+            assert!(card.x >= 0.0 && card.x + card.w <= l.width);
+        }
     }
 }

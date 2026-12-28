@@ -1,7 +1,7 @@
 # wintab
 
-A small Alt+Tab replacement for Windows, written in Rust. It shows a macOS-style
-row of app icons and uses no CPU while idle.
+A small Alt+Tab replacement for Windows, written in Rust. It shows live window
+previews or app icons in a macOS-style panel, and uses no CPU while idle.
 
 ## Install
 
@@ -15,6 +15,9 @@ This installs to `~\.cargo\bin`, adds a Start Menu shortcut and starts wintab.
 Run it again to update. `just uninstall` removes everything.
 
 To start wintab with Windows, tick **Start at login** in the tray menu.
+
+To show app icons instead of previews, set `WINDOW_PREVIEWS` to `false` in
+`src/config.rs` and run `just install` again.
 
 ## Use
 

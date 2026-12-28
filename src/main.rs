@@ -2,10 +2,12 @@
 
 mod autostart;
 mod backdrop;
+mod config;
 mod hook;
 mod icons;
 mod layout;
 mod overlay;
+mod preview;
 mod render;
 mod shadow;
 mod tasks;

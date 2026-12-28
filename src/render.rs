@@ -19,6 +19,8 @@ use crate::theme::Theme;
 pub struct CardView<'a> {
     pub hwnd: isize,
     pub title: &'a str,
+    /// Aspect ratio of the live preview behind the panel, if there is one.
+    pub preview: Option<f32>,
 }
 
 pub struct Scene<'a> {
@@ -182,11 +184,21 @@ impl Renderer {
         if selected || hovered {
             self.fill(bounds, m.card_radius(), if selected { theme.selection } else { theme.hover });
         }
-        self.icon(card.hwnd, m.icon_area(bounds));
+        match card.preview {
+            // Leave a hole for it to show through.
+            Some(aspect) => {
+                let hole = m.content_area(bounds).fit(aspect);
+                self.target.PushAxisAlignedClip(&rect(hole), D2D1_ANTIALIAS_MODE_ALIASED);
+                self.target.Clear(Some(&D2D1_COLOR_F::default()));
+                self.target.PopAxisAlignedClip();
+                self.icon(card.hwnd, m.badge(bounds));
+            }
+            None => self.icon(card.hwnd, m.icon_area(bounds)),
+        }
 
         if hovered {
             let close = m.close_button(bounds);
-            // The button overlaps the icon, so it always has a background.
+            // The button overlaps the icon or preview, so it always has a background.
             let red = D2D1_COLOR_F { r: 0.77, g: 0.17, b: 0.11, a: 1.0 };
             self.fill(close, close.w / 2.0, if scene.close_hot { red } else { theme.background });
             let white = D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };

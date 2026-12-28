@@ -1,5 +1,6 @@
 //! The switcher itself: what is open, what is selected, and where it is shown.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 
 use windows::core::{Result, BOOL};
@@ -12,8 +13,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::backdrop::Backdrop;
+use crate::config::WINDOW_PREVIEWS;
 use crate::icons::{self, Icon};
 use crate::layout::{Layout, Metrics, Rect};
+use crate::preview::Preview;
 use crate::render::{CardView, Renderer, Scene};
 use crate::shadow::Shadow;
 use crate::tasks::{self, Task, Tasks};
@@ -39,6 +42,8 @@ pub struct Overlay {
 /// Everything that exists only while the switcher is open.
 struct Session {
     tasks: Vec<Task>,
+    /// By window. The others only show their icon.
+    previews: HashMap<isize, Preview>,
     /// Index into `tasks`.
     selected: usize,
     sticky: bool,
@@ -81,7 +86,7 @@ impl Overlay {
             // From the desktop, the most recent window is the one to go to.
             _ => on_first as usize,
         };
-        self.session = Some(Session { tasks, selected, sticky, view: None });
+        self.session = Some(Session { tasks, previews: HashMap::new(), selected, sticky, view: None });
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_SHOW, SHOW_DELAY_MS, None);
             SetTimer(Some(self.hwnd), TIMER_TICK, TICK_MS, None);
@@ -254,6 +259,7 @@ impl Overlay {
         }
         let selected = session.selected_window();
         session.tasks.retain(|t| tasks::is_open(t.hwnd));
+        session.previews.retain(|&h, _| tasks::is_open(HWND(h as _)));
         // Keep the same window selected, or else the one that took its place.
         session.selected = (session.tasks.iter())
             .position(|t| Some(t.hwnd) == selected)
@@ -265,6 +271,13 @@ impl Overlay {
     fn show(&mut self) {
         let hwnd = self.hwnd;
         let Some(session) = &mut self.session else { return };
+        if WINDOW_PREVIEWS {
+            // On the backdrop, so that the panel can draw on top of them.
+            let target = self.backdrop.as_ref().map_or(hwnd, Backdrop::hwnd);
+            let preview = |t: &Task| Some((t.hwnd.0 as isize, Preview::new(target, t.hwnd)?));
+            session.previews = session.tasks.iter().filter_map(preview).collect();
+        }
+
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let (mut dpi, mut cursor) = (96, POINT::default());
         unsafe {
@@ -273,7 +286,7 @@ impl Overlay {
             let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut 0);
             let _ = GetCursorPos(&mut cursor);
         }
-        let metrics = Metrics::new(dpi as f32 / 96.0);
+        let metrics = Metrics::new(dpi as f32 / 96.0, WINDOW_PREVIEWS);
         let theme = Theme::current();
         let _ = set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL(theme.dark as i32));
         if let Some(backdrop) = &self.backdrop {
@@ -314,11 +327,20 @@ impl Overlay {
         let Some(view) = &mut session.view else { return };
         let RECT { left, top, right, bottom } = view.work;
         let (work_w, work_h) = ((right - left) as f32, (bottom - top) as f32);
-        view.layout = Layout::new(session.tasks.len(), work_w * 0.92, work_h * 0.88, &view.metrics);
+        // Icons are square. A minimised window gets the shape of most windows.
+        let other = if WINDOW_PREVIEWS { 1.6 } else { 1.0 };
+        let aspect = |t: &Task| session.previews.get(&(t.hwnd.0 as isize)).map_or(other, |p| p.aspect);
+        let aspects: Vec<f32> = session.tasks.iter().map(aspect).collect();
+        view.layout = Layout::new(&aspects, work_w * 0.92, work_h * 0.88, &view.metrics);
         let (w, h) = (view.layout.width as i32, view.layout.height as i32);
         let (x, y) = (left + (right - left - w) / 2, top + (bottom - top - h) / 2);
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_NOREDRAW);
+        }
+        for (task, &card) in session.tasks.iter().zip(&view.layout.cards) {
+            if let Some(preview) = session.previews.get(&(task.hwnd.0 as isize)) {
+                preview.place(view.metrics.content_area(card).fit(preview.aspect));
+            }
         }
         let at = Rect { x: x as f32, y: y as f32, w: w as f32, h: h as f32 };
         let mut lowest = self.hwnd;
@@ -348,7 +370,10 @@ impl Overlay {
         let Some(session) = &self.session else { return };
         let Some(view) = &session.view else { return };
         let (hovered, close_hot) = view.hover();
-        let cards = session.tasks.iter().map(|t| CardView { hwnd: t.hwnd.0 as isize, title: &t.title });
+        let cards = session.tasks.iter().map(|t| {
+            let hwnd = t.hwnd.0 as isize;
+            CardView { hwnd, title: &t.title, preview: session.previews.get(&hwnd).map(|p| p.aspect) }
+        });
         let scene = Scene {
             layout: &view.layout,
             metrics: &view.metrics,
