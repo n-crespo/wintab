@@ -2,7 +2,7 @@
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -25,18 +25,11 @@ impl Theme {
         );
         let dark = u32::from_ne_bytes(light) == 0;
 
-        // Eight RGBA shades, lightest first.
-        let mut palette = [0u8; 32];
-        let found = read(
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"),
-            w!("AccentPalette"),
-            &mut palette,
-        );
-        let shade = if dark { 1 } else { 4 } * 4;
-        let accent = match found {
-            true => rgb(palette[shade], palette[shade + 1], palette[shade + 2], 1.0),
-            false if dark => rgb(96, 205, 255, 1.0),
-            false => rgb(0, 95, 184, 1.0),
+        // The colour picked in Settings > Personalization > Colors, as RGBA.
+        let mut accent = [0u8; 4];
+        let accent = match read(w!(r"Software\Microsoft\Windows\DWM"), w!("AccentColor"), &mut accent) {
+            true => rgb(accent[0], accent[1], accent[2], 1.0),
+            false => rgb(0, 120, 212, 1.0),
         };
 
         let ink = if dark { 255 } else { 0 };
@@ -57,11 +50,10 @@ const fn rgb(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a }
 }
 
-fn read(key: PCWSTR, name: PCWSTR, out: &mut [u8]) -> bool {
+fn read(key: PCWSTR, name: PCWSTR, out: &mut [u8; 4]) -> bool {
     let mut len = out.len() as u32;
-    let flags = RRF_RT_REG_DWORD | RRF_RT_REG_BINARY;
     let status = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key, name, flags, None, Some(out.as_mut_ptr() as _), Some(&mut len))
+        RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some(out.as_mut_ptr() as _), Some(&mut len))
     };
     status.is_ok() && len as usize == out.len()
 }
