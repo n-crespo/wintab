@@ -1,7 +1,7 @@
 # wintab
 
-A small Alt+Tab replacement for Windows, written in Rust. It shows live window
-previews and uses no CPU while idle.
+A small Alt+Tab replacement for Windows, written in Rust. It shows a macOS-style
+row of app icons and uses no CPU while idle.
 
 ## Install
 
@@ -36,4 +36,4 @@ To start wintab with Windows, tick **Start at login** in the tray menu.
 - **Updating while elevated.** Quit wintab from the tray before `just install`.
 - **Workspaces.** Only windows on the current virtual desktop or GlazeWM
   workspace are listed. GlazeWM's `hide_method` must be `cloak` or `hide`.
-- **Windows version.** The blurred background needs Windows 11 22H2 or later.
+- **Windows version.** The blurred background and shadow need Windows 11.

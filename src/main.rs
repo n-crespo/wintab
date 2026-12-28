@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod autostart;
+mod backdrop;
 mod hook;
 mod icons;
 mod layout;

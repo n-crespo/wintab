@@ -18,13 +18,6 @@ impl Rect {
         let (x, y) = (self.x.floor(), self.y.floor());
         Rect { x, y, w: (self.x + self.w).ceil() - x, h: (self.y + self.h).ceil() - y }
     }
-
-    /// The largest rect of the given aspect ratio, centred in `self`.
-    pub fn fit(&self, aspect: f32) -> Rect {
-        let w = self.w.min(self.h * aspect);
-        let h = w / aspect;
-        Rect { x: self.x + (self.w - w) / 2.0, y: self.y + (self.h - h) / 2.0, w, h }
-    }
 }
 
 /// Sizes in physical pixels.
@@ -33,38 +26,42 @@ pub struct Metrics {
     pub scale: f32,
     pub pad: f32,
     pub gap: f32,
+    /// Corner radius of a card.
+    pub radius: f32,
     pub inner: f32,
-    pub header: f32,
-    pub thumb: f32,
-    pub min_card: f32,
+    pub icon: f32,
+    /// Height of the line under each row, where the selected title goes.
+    pub title: f32,
 }
 
 impl Metrics {
     pub fn new(scale: f32) -> Self {
         Self {
             scale,
-            pad: 8.0 * scale,
+            pad: 16.0 * scale,
             gap: 4.0 * scale,
+            radius: 16.0 * scale,
             inner: 10.0 * scale,
-            header: 32.0 * scale,
-            thumb: 170.0 * scale,
-            min_card: 130.0 * scale,
+            icon: (88.0 * scale).round(),
+            title: 30.0 * scale,
         }
     }
 
-    pub fn thumb_area(&self, card: Rect) -> Rect {
-        Rect {
-            x: card.x + self.inner,
-            y: card.y + self.header,
-            w: card.w - 2.0 * self.inner,
-            h: card.h - self.header - self.inner,
-        }
+    /// Follows the curve of the cards in the corners.
+    pub fn panel_radius(&self) -> f32 {
+        self.radius + self.pad
+    }
+
+    /// Whole pixels, so that the icon is not blurred.
+    pub fn icon_area(&self, card: Rect) -> Rect {
+        let size = (card.w - 2.0 * self.inner).round();
+        Rect { x: (card.x + self.inner).round(), y: (card.y + self.inner).round(), w: size, h: size }
     }
 
     pub fn close_button(&self, card: Rect) -> Rect {
         let size = 22.0 * self.scale;
-        let inset = (self.header - size) / 2.0;
-        Rect { x: card.x + card.w - inset - size, y: card.y + inset, w: size, h: size }
+        let inset = 4.0 * self.scale;
+        Rect { x: card.x + inset, y: card.y + inset, w: size, h: size }
     }
 }
 
@@ -76,43 +73,43 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Picks the largest thumbnail size whose rows fit in `max_w` x `max_h`.
-    pub fn new(aspects: &[f32], max_w: f32, max_h: f32, m: &Metrics) -> Self {
-        let mut thumb = m.thumb;
+    /// Picks the largest icon size whose rows fit in `max_w` x `max_h`.
+    pub fn new(count: usize, max_w: f32, max_h: f32, m: &Metrics) -> Self {
+        let mut icon = m.icon;
         loop {
-            let widths = card_widths(aspects, thumb, m);
+            let card = (icon + 2.0 * m.inner).round();
+            let widths = vec![card; count];
             let limit = max_w - 2.0 * m.pad;
             let rows = pack(&widths, limit, m.gap).len().max(1) as f32;
-            let card_h = thumb + m.header + m.inner;
-            let height = 2.0 * m.pad + rows * card_h + (rows - 1.0) * m.gap;
-            if height > max_h && thumb > 24.0 * m.scale {
-                thumb *= 0.95;
+            // The title line already adds space at the bottom.
+            let height = 1.5 * m.pad + rows * (card + m.title) + (rows - 1.0) * m.gap;
+            if height > max_h && icon > 16.0 * m.scale {
+                icon *= 0.95;
                 continue;
             }
             let row_w = balanced_width(&widths, limit, m.gap);
             // With no cards, leave room for the "No open windows" message.
-            let content = if aspects.is_empty() { 240.0 * m.scale } else { row_w };
+            let content = if count == 0 { 240.0 * m.scale } else { row_w };
             let width = (content + 2.0 * m.pad).min(max_w).ceil();
             let mut layout = Layout { width, height: height.ceil(), cards: Vec::new() };
-            layout.place(&widths, thumb, m);
+            layout.place(&widths, card, m);
             return layout;
         }
     }
 
-    fn place(&mut self, widths: &[f32], thumb: f32, m: &Metrics) {
+    fn place(&mut self, widths: &[f32], card: f32, m: &Metrics) {
         // The slack absorbs float rounding from the width computed in `new`.
         let rows = pack(widths, self.width - 2.0 * m.pad + 0.5, m.gap);
-        let card_h = (thumb + m.header + m.inner).floor();
         let mut y = m.pad;
         for row in rows {
             let row = &widths[row];
             let total = row.iter().sum::<f32>() + m.gap * (row.len() - 1) as f32;
             let mut x = ((self.width - total) / 2.0).round();
             for &w in row {
-                self.cards.push(Rect { x, y, w, h: card_h });
+                self.cards.push(Rect { x, y, w, h: card });
                 x += w + m.gap;
             }
-            y += card_h + m.gap;
+            y += card + m.title + m.gap;
         }
     }
 
@@ -134,11 +131,6 @@ impl Layout {
             .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
             .unwrap_or(from)
     }
-}
-
-fn card_widths(aspects: &[f32], thumb: f32, m: &Metrics) -> Vec<f32> {
-    let width = |a: &f32| (a.clamp(0.5, 2.2) * thumb + 2.0 * m.inner).max(m.min_card).round();
-    aspects.iter().map(width).collect()
 }
 
 /// Greedily splits cards into rows no wider than `limit`.
@@ -181,7 +173,7 @@ mod tests {
     use super::*;
 
     fn layout(n: usize) -> Layout {
-        Layout::new(&vec![1.6; n], 1300.0, 750.0, &Metrics::new(1.0))
+        Layout::new(n, 1300.0, 750.0, &Metrics::new(1.0))
     }
 
     #[test]
@@ -208,24 +200,18 @@ mod tests {
 
     #[test]
     fn rows_are_balanced() {
-        let l = layout(6);
+        let l = layout(12);
         let last = l.cards.last().unwrap().y;
-        assert_eq!(l.cards.iter().filter(|c| c.y == last).count(), 3);
+        assert_eq!(l.cards.iter().filter(|c| c.y == last).count(), 6);
     }
 
     #[test]
     fn vertical_navigation_wraps_and_keeps_the_column() {
-        let l = layout(6);
-        assert_eq!(l.vertical(1, true), 4);
-        assert_eq!(l.vertical(4, true), 1);
-        assert_eq!(l.vertical(0, false), 3);
+        let l = layout(12);
+        assert_eq!(l.vertical(1, true), 7);
+        assert_eq!(l.vertical(7, true), 1);
+        assert_eq!(l.vertical(0, false), 6);
         assert_eq!(layout(2).vertical(1, true), 1);
         assert_eq!(layout(0).vertical(0, true), 0);
-    }
-
-    #[test]
-    fn fit_preserves_aspect() {
-        let r = Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }.fit(2.0);
-        assert_eq!(r, Rect { x: 0.0, y: 25.0, w: 100.0, h: 50.0 });
     }
 }

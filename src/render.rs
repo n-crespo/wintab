@@ -1,6 +1,5 @@
 //! Draws the overlay with software Direct2D into a memory bitmap. Avoiding a
 //! GPU device keeps the graphics driver, and its memory, out of our process.
-//! The live previews are composited by DWM, not drawn here.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -20,7 +19,6 @@ use crate::theme::Theme;
 pub struct CardView<'a> {
     pub hwnd: isize,
     pub title: &'a str,
-    pub has_preview: bool,
 }
 
 pub struct Scene<'a> {
@@ -46,8 +44,7 @@ pub struct Renderer {
 
 struct Fonts {
     scale: f32,
-    title: IDWriteTextFormat,
-    message: IDWriteTextFormat,
+    text: IDWriteTextFormat,
     icons: IDWriteTextFormat,
 }
 
@@ -124,9 +121,9 @@ impl Renderer {
             self.target.BindDC(surface.dc, &bounds)?;
             self.target.BeginDraw();
             self.target.PushAxisAlignedClip(&rect(area), D2D1_ANTIALIAS_MODE_ALIASED);
-            // Transparent pixels show the system acrylic behind them.
-            let clear = if scene.opaque { scene.theme.background } else { D2D1_COLOR_F::default() };
-            self.target.Clear(Some(&clear));
+            // Transparent pixels show the backdrop window behind them.
+            self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            self.paint_panel(scene, full);
             self.paint(scene, fonts, area);
             self.target.PopAxisAlignedClip();
             self.target.EndDraw(None, None)?;
@@ -146,6 +143,17 @@ impl Renderer {
         }
     }
 
+    unsafe fn paint_panel(&self, scene: &Scene, full: Rect) {
+        let radius = scene.metrics.panel_radius();
+        if scene.opaque {
+            self.fill(full, radius, scene.theme.background);
+        }
+        // A hairline edge, inset by half its width to stay inside the panel.
+        let edge = Rect { x: 0.5, y: 0.5, w: full.w - 1.0, h: full.h - 1.0 };
+        self.brush.SetColor(&scene.theme.edge);
+        self.target.DrawRoundedRectangle(&rounded(edge, radius - 0.5), &self.brush, 1.0, None);
+    }
+
     unsafe fn paint(&self, scene: &Scene, fonts: &Fonts, area: Rect) {
         let layout = scene.layout;
         for (i, (card, &bounds)) in scene.cards.iter().zip(&layout.cards).enumerate() {
@@ -158,51 +166,46 @@ impl Renderer {
             }
         }
 
+        if let (Some(card), Some(&bounds)) = (scene.cards.get(scene.selected), layout.cards.get(scene.selected)) {
+            self.paint_title(scene, fonts, card.title, bounds);
+        }
         if scene.cards.is_empty() {
             let panel = Rect { x: 0.0, y: 0.0, w: layout.width, h: layout.height };
-            self.text("No open windows", &fonts.message, panel, scene.theme.text_dim);
+            self.text("No open windows", &fonts.text, panel, scene.theme.text_dim);
         }
     }
 
     unsafe fn paint_card(&self, scene: &Scene, fonts: &Fonts, card: &CardView, bounds: Rect, selected: bool, hovered: bool) {
         let (m, theme) = (scene.metrics, scene.theme);
-        let s = m.scale;
-        if hovered {
-            self.fill(bounds, 8.0 * s, theme.hover);
+        if selected || hovered {
+            self.fill(bounds, m.radius, if selected { theme.selection } else { theme.hover });
         }
-        if selected {
-            // Inset by half the stroke so the ring stays inside the card.
-            let ring = Rect { x: bounds.x + s, y: bounds.y + s, w: bounds.w - 2.0 * s, h: bounds.h - 2.0 * s };
-            self.brush.SetColor(&theme.accent);
-            self.target.DrawRoundedRectangle(&rounded(ring, 7.0 * s), &self.brush, 2.0 * s, None);
-        }
-
-        let size = 18.0 * s;
-        let icon = Rect { x: bounds.x + m.inner, y: bounds.y + (m.header - size) / 2.0, w: size, h: size };
-        self.icon(card.hwnd, icon);
-
-        let close = m.close_button(bounds);
-        let left = icon.x + icon.w + 8.0 * s;
-        let right = if hovered { close.x - 4.0 * s } else { bounds.x + bounds.w - m.inner };
-        let title = Rect { x: left, y: bounds.y, w: (right - left).max(0.0), h: m.header };
-        self.text(card.title, &fonts.title, title, theme.text);
+        self.icon(card.hwnd, m.icon_area(bounds));
 
         if hovered {
-            if scene.close_hot {
-                self.fill(close, 4.0 * s, D2D1_COLOR_F { r: 0.77, g: 0.17, b: 0.11, a: 1.0 });
-            }
+            let close = m.close_button(bounds);
+            // The button overlaps the icon, so it always has a background.
+            let red = D2D1_COLOR_F { r: 0.77, g: 0.17, b: 0.11, a: 1.0 };
+            self.fill(close, close.w / 2.0, if scene.close_hot { red } else { theme.background });
             let white = D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
             let color = if scene.close_hot { white } else { theme.text };
             self.text(CLOSE_GLYPH, &fonts.icons, close, color);
         }
+    }
 
-        if !card.has_preview {
-            let well = m.thumb_area(bounds);
-            self.fill(well, 4.0 * s, theme.well);
-            let size = (40.0 * s).min(well.h);
-            let (x, y) = (well.x + (well.w - size) / 2.0, well.y + (well.h - size) / 2.0);
-            self.icon(card.hwnd, Rect { x, y, w: size, h: size });
+    /// Centres the title under its card, but keeps it inside the panel.
+    unsafe fn paint_title(&self, scene: &Scene, fonts: &Fonts, title: &str, card: Rect) {
+        let m = scene.metrics;
+        let limit = scene.layout.width - 2.0 * m.pad;
+        let text: Vec<u16> = title.encode_utf16().collect();
+        let mut size = DWRITE_TEXT_METRICS::default();
+        let Ok(measured) = self.dwrite.CreateTextLayout(&text, &fonts.text, limit, m.title) else { return };
+        if measured.GetMetrics(&mut size).is_err() {
+            return;
         }
+        let w = (size.width.ceil() + 2.0).min(limit);
+        let x = (card.x + (card.w - w) / 2.0).clamp(m.pad, m.pad + limit - w);
+        self.text(title, &fonts.text, Rect { x, y: card.y + card.h, w, h: m.title }, scene.theme.text);
     }
 
     unsafe fn icon(&self, hwnd: isize, at: Rect) {
@@ -261,11 +264,10 @@ impl Renderer {
             true => w!("Segoe Fluent Icons"),
             false => w!("Segoe MDL2 Assets"),
         };
-        // Sizes from the Windows 11 type ramp: Caption 12, Body 14.
+        // Body size from the Windows 11 type ramp.
         self.fonts = Some(Fonts {
             scale,
-            title: format(w!("Segoe UI Variable Small"), 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-            message: format(w!("Segoe UI Variable Text"), 14.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            text: format(w!("Segoe UI Variable Text"), 14.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icons: format(icon_family, 10.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
         Ok(())

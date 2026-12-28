@@ -1,18 +1,21 @@
-//! Colours that follow the user's Windows light/dark mode and accent colour.
+//! Colours that follow the user's Windows light/dark mode.
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows::UI::Color;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
     pub background: D2D1_COLOR_F,
+    /// Laid over the blurred backdrop.
+    pub tint: Color,
+    pub edge: D2D1_COLOR_F,
     pub text: D2D1_COLOR_F,
     pub text_dim: D2D1_COLOR_F,
     pub hover: D2D1_COLOR_F,
-    pub well: D2D1_COLOR_F,
-    pub accent: D2D1_COLOR_F,
+    pub selection: D2D1_COLOR_F,
 }
 
 impl Theme {
@@ -25,23 +28,17 @@ impl Theme {
         );
         let dark = u32::from_ne_bytes(light) == 0;
 
-        // The colour picked in Settings > Personalization > Colors, as RGBA.
-        let mut accent = [0u8; 4];
-        let accent = match read(w!(r"Software\Microsoft\Windows\DWM"), w!("AccentColor"), &mut accent) {
-            true => rgb(accent[0], accent[1], accent[2], 1.0),
-            false => rgb(0, 120, 212, 1.0),
-        };
-
         let ink = if dark { 255 } else { 0 };
         let base = if dark { 32 } else { 243 };
         Self {
             dark,
             background: rgb(base, base, base, 1.0),
+            tint: Color { A: 110, R: base, G: base, B: base },
+            edge: rgb(ink, ink, ink, 0.18),
             text: rgb(ink, ink, ink, 0.92),
             text_dim: rgb(ink, ink, ink, 0.6),
-            hover: rgb(ink, ink, ink, if dark { 0.12 } else { 0.08 }),
-            well: rgb(ink, ink, ink, 0.05),
-            accent,
+            hover: rgb(ink, ink, ink, if dark { 0.08 } else { 0.05 }),
+            selection: rgb(ink, ink, ink, if dark { 0.2 } else { 0.14 }),
         }
     }
 }

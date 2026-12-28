@@ -53,8 +53,21 @@ unsafe fn find(wic: &IWICImagingFactory, hwnd: HWND, size: u32) -> Option<Vec<u8
         let id = app_id(hwnd)?;
         return shell_icon(wic, &format!("shell:AppsFolder\\{id}"), size);
     }
-    window_icon(hwnd)
-        .and_then(|icon| to_pixels(wic, &wic.CreateBitmapFromHICON(icon).ok()?, size))
+    let own = window_icon(hwnd).and_then(|icon| wic.CreateBitmapFromHICON(icon).ok());
+    let mut width = 0;
+    if let Some(bitmap) = &own {
+        let _ = bitmap.GetSize(&mut width, &mut 0);
+    }
+    // Windows rarely provide a large icon. The app's Start Menu entry or
+    // program file does. A window with an app ID may be a web app, whose
+    // program file is the browser, so that one is not used then.
+    let sharp = match (width < size, app_id(hwnd)) {
+        (false, _) => None,
+        (true, Some(id)) => shell_icon(wic, &format!("shell:AppsFolder\\{id}"), size),
+        (true, None) => tasks::exe_path(hwnd).and_then(|exe| shell_icon(wic, &exe, size)),
+    };
+    sharp
+        .or_else(|| to_pixels(wic, &own?, size))
         .or_else(|| shell_icon(wic, &tasks::exe_path(hwnd)?, size))
 }
 
@@ -91,7 +104,7 @@ unsafe fn shell_icon(wic: &IWICImagingFactory, name: &str, size: u32) -> Option<
     let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(name), None).ok()?;
     let side = size as i32;
     let bitmap = Owned::new(item.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?);
-    let bitmap = wic.CreateBitmapFromHBITMAP(*bitmap, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok()?;
+    let bitmap = wic.CreateBitmapFromHBITMAP(*bitmap, HPALETTE::default(), WICBitmapUseAlpha).ok()?;
     to_pixels(wic, &bitmap, size)
 }
 

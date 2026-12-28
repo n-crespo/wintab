@@ -6,6 +6,8 @@ description = "A small, fast Alt+Tab replacement for Windows"
 
 [dependencies]
 windows = { version = "0.101", features = [
+    "System",
+    "UI_Composition_Desktop",
     "Win32_Foundation",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
@@ -23,6 +25,7 @@ windows = { version = "0.101", features = [
     "Win32_System_TaskScheduler",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_System_WinRT_Composition",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
@@ -30,6 +33,7 @@ windows = { version = "0.101", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-numerics = "0.101"
 
 [build-dependencies]
 winresource = "0.1"
