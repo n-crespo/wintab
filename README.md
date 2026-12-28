@@ -5,54 +5,35 @@ previews and uses no CPU while idle.
 
 ## Install
 
+With Rust and [just](https://github.com/casey/just) installed:
+
 ```
-cargo build --release
+just install
 ```
 
-Copy `target\release\wintab.exe` somewhere permanent and run it. It takes over
-Alt+Tab straight away and gives it back when you quit. To start it with Windows,
-right-click the tray icon and tick **Start at login**.
+This installs to `~\.cargo\bin`, adds a Start Menu shortcut and starts wintab.
+Run it again to update. `just uninstall` removes everything.
+
+To start wintab with Windows, tick **Start at login** in the tray menu.
 
 ## Use
 
 | Input | Action |
 | --- | --- |
-| Alt+Tab, Alt+Shift+Tab | Next, previous window. A quick tap switches without showing anything |
+| Alt+Tab, Alt+Shift+Tab | Next, previous window. A quick tap switches without showing the panel |
 | Release Alt, Enter, click | Switch to the selected window |
 | Ctrl+Alt+Tab | Stay open after releasing the keys |
-| Arrows, Home, End, mouse wheel | Move the selection. Holding a key stops at the end |
+| Arrows, Home, End, mouse wheel | Move the selection |
 | Delete | Close the selected window |
 | Middle click, × | Close the window under the mouse |
 | Esc, click outside | Cancel |
 
-`wintab --quit` stops the running copy.
-
 ## Good to know
 
-- **Administrator windows.** Windows hides keystrokes from normal programs while
-  an elevated window (such as Task Manager) has focus, so you get the built-in
-  Alt+Tab there. Choose **Restart as administrator** in the tray menu to cover
-  those too. Turn on **Start at login** while elevated and it will start elevated.
-- **Desktops and workspaces.** Only windows on the current virtual desktop are
-  listed. The same goes for GlazeWM workspaces, as long as its `hide_method` is
-  `cloak` or `hide`. With several monitors, the workspace showing on each one
-  counts as current.
+- **Administrator windows.** While one has focus, you get the built-in Alt+Tab.
+  To cover those too, choose **Restart as administrator** in the tray menu. Tick
+  **Start at login** after that to always start elevated.
+- **Updating while elevated.** Quit wintab from the tray before `just install`.
+- **Workspaces.** Only windows on the current virtual desktop or GlazeWM
+  workspace are listed. GlazeWM's `hide_method` must be `cloak` or `hide`.
 - **Windows version.** The blurred background needs Windows 11 22H2 or later.
-  Older versions get a solid one.
-
-## How it works
-
-| File | Role |
-| --- | --- |
-| `hook.rs` | Keyboard hook on its own thread. Forwards keys to the UI thread |
-| `tasks.rs` | Lists windows by most recent use, and activates or closes them |
-| `overlay.rs` | Switcher state: selection, timers, previews |
-| `layout.rs` | Card geometry, with unit tests |
-| `render.rs` | Draws the panel with software Direct2D |
-| `icons.rs` | Loads icons on a background thread |
-| `theme.rs` | Colours from Windows light/dark mode and accent colour |
-| `tray.rs`, `autostart.rs` | Tray menu, start at login |
-
-The previews are drawn by the Windows compositor, so they cost this program
-nothing. The panel is drawn on the CPU, only when something changes, which keeps
-the graphics driver out of the process. Its bitmap is freed when it closes.
