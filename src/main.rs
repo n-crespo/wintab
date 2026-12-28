@@ -12,13 +12,13 @@ mod tray;
 
 use std::cell::{OnceCell, RefCell};
 
-use windows::core::{w, Result, HSTRING, PCWSTR};
+use windows::core::{w, Owned, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
-use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_TAB};
@@ -39,10 +39,11 @@ fn main() -> Result<()> {
     let flag = |name| std::env::args().any(|a| a == name);
     unsafe {
         if flag("--quit") {
-            if let Ok(running) = FindWindowW(CLASS, None) {
-                PostMessageW(Some(running), WM_CLOSE, WPARAM(0), LPARAM(0))?;
-            }
-            return Ok(());
+            return quit();
+        }
+        if flag("--no-autostart") {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            return autostart::set(false);
         }
 
         // Only one instance may run. After "Restart as administrator", wait
@@ -53,6 +54,20 @@ fn main() -> Result<()> {
             return Ok(());
         }
         run()
+    }
+}
+
+/// Stops the running copy and waits for it to exit, so that its file can be
+/// replaced. Fails if that copy is elevated and we are not.
+unsafe fn quit() -> Result<()> {
+    let Ok(running) = FindWindowW(CLASS, None) else { return Ok(()) };
+    let mut id = 0;
+    GetWindowThreadProcessId(running, Some(&mut id));
+    let process = Owned::new(OpenProcess(PROCESS_SYNCHRONIZE, false, id)?);
+    PostMessageW(Some(running), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+    match WaitForSingleObject(*process, 5000) {
+        WAIT_OBJECT_0 => Ok(()),
+        _ => Err(ERROR_TIMEOUT.into()),
     }
 }
 
