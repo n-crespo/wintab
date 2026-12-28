@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 
-use windows::core::{w, Result};
+use windows::core::{w, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -48,6 +48,7 @@ struct Fonts {
     scale: f32,
     title: IDWriteTextFormat,
     message: IDWriteTextFormat,
+    icons: IDWriteTextFormat,
 }
 
 struct Surface {
@@ -191,13 +192,8 @@ impl Renderer {
                 self.fill(close, 4.0 * s, D2D1_COLOR_F { r: 0.77, g: 0.17, b: 0.11, a: 1.0 });
             }
             let white = D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-            self.brush.SetColor(if scene.close_hot { &white } else { &theme.text_dim });
-            let (cx, cy, arm) = (close.x + close.w / 2.0, close.y + close.h / 2.0, 4.5 * s);
-            for dir in [1.0, -1.0] {
-                let from = windows_numerics::Vector2 { x: cx - arm, y: cy - arm * dir };
-                let to = windows_numerics::Vector2 { x: cx + arm, y: cy + arm * dir };
-                self.target.DrawLine(from, to, &self.brush, 1.2 * s, None);
-            }
+            let color = if scene.close_hot { white } else { theme.text };
+            self.text(CLOSE_GLYPH, &fonts.icons, close, color);
         }
 
         if !card.has_preview {
@@ -227,13 +223,24 @@ impl Renderer {
         self.target.DrawText(&text, format, &rect(r), &self.brush, options, DWRITE_MEASURING_MODE_NATURAL);
     }
 
+    fn has_font(&self, family: PCWSTR) -> bool {
+        let (mut fonts, mut index, mut exists) = (None, 0, BOOL(0));
+        unsafe {
+            let _ = self.dwrite.GetSystemFontCollection(&mut fonts, false);
+            if let Some(fonts) = fonts {
+                let _ = fonts.FindFamilyName(family, &mut index, &mut exists);
+            }
+        }
+        exists.as_bool()
+    }
+
     fn load_fonts(&mut self, scale: f32) -> Result<()> {
         if self.fonts.as_ref().is_some_and(|f| f.scale == scale) {
             return Ok(());
         }
-        let format = |size: f32, align| unsafe {
+        let format = |family, size: f32, align| unsafe {
             let format = self.dwrite.CreateTextFormat(
-                w!("Segoe UI Variable Text"),
+                family,
                 None,
                 DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
@@ -249,10 +256,17 @@ impl Renderer {
             format.SetTrimming(&trimming, &ellipsis)?;
             Result::Ok(format)
         };
+        // Windows 10 has the same glyphs under an older name.
+        let icon_family = match self.has_font(w!("Segoe Fluent Icons")) {
+            true => w!("Segoe Fluent Icons"),
+            false => w!("Segoe MDL2 Assets"),
+        };
+        // Sizes from the Windows 11 type ramp: Caption 12, Body 14.
         self.fonts = Some(Fonts {
             scale,
-            title: format(12.5, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-            message: format(12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            title: format(w!("Segoe UI Variable Small"), 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            message: format(w!("Segoe UI Variable Text"), 14.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            icons: format(icon_family, 10.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
         Ok(())
     }
@@ -290,6 +304,9 @@ impl Drop for Surface {
         }
     }
 }
+
+/// "ChromeClose", the cross used on Windows title bars.
+const CLOSE_GLYPH: &str = "\u{E8BB}";
 
 const PIXEL_FORMAT: D2D1_PIXEL_FORMAT =
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
