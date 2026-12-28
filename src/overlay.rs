@@ -19,7 +19,7 @@ use crate::theme::Theme;
 use crate::hook;
 
 /// A quick Alt+Tab switches before this delay ends, so nothing flashes.
-const SHOW_DELAY_MS: u32 = 70;
+const SHOW_DELAY_MS: u32 = 120;
 const TICK_MS: u32 = 150;
 const TIMER_SHOW: usize = 1;
 const TIMER_TICK: usize = 2;
