@@ -90,7 +90,9 @@ impl Layout {
                 continue;
             }
             let row_w = balanced_width(&widths, limit, m.gap);
-            let width = (row_w + 2.0 * m.pad).max(400.0 * m.scale).min(max_w).ceil();
+            // With no cards, leave room for the "No open windows" message.
+            let content = if aspects.is_empty() { 240.0 * m.scale } else { row_w };
+            let width = (content + 2.0 * m.pad).min(max_w).ceil();
             let mut layout = Layout { width, height: height.ceil(), cards: Vec::new() };
             layout.place(&widths, thumb, m);
             return layout;
@@ -196,6 +198,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn panel_hugs_a_single_card() {
+        let (l, pad) = (layout(1), Metrics::new(1.0).pad);
+        assert!((l.cards[0].x - pad).abs() <= 1.0, "{l:?}");
     }
 
     #[test]
