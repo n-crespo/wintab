@@ -20,6 +20,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_TAB};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -133,6 +134,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_TIMER => with_overlay(|o| o.on_timer(wparam.0)),
         WM_MOUSEMOVE => with_overlay(|o| o.on_mouse_move(x, y)),
+        WM_MOUSELEAVE => with_overlay(|o| o.on_mouse_leave()),
         WM_LBUTTONUP => with_overlay(|o| o.on_click(x, y, false)),
         WM_MBUTTONUP => with_overlay(|o| o.on_click(x, y, true)),
         WM_MOUSEWHEEL => {

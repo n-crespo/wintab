@@ -58,7 +58,8 @@ struct View {
     theme: Theme,
     opaque: bool,
     layout: Layout,
-    close_hot: bool,
+    /// Where the mouse is, once it has moved over the panel.
+    mouse: Option<(f32, f32)>,
     /// Last cursor position, to ignore the fake move sent when we appear.
     cursor: POINT,
 }
@@ -148,7 +149,7 @@ impl Overlay {
             VK_UP => (above, false),
             VK_HOME => (0, false),
             VK_END => (count.saturating_sub(1), true),
-            VK_DELETE => return self.close_selected(),
+            VK_DELETE => return self.close_window(current),
             _ => return,
         };
         // Holding a key stops at the end. Pressing it again wraps around.
@@ -161,31 +162,48 @@ impl Overlay {
     pub fn on_mouse_move(&mut self, x: f32, y: f32) {
         let mut cursor = POINT::default();
         let _ = unsafe { GetCursorPos(&mut cursor) };
-        let hit = self.hit(x, y);
         let Some(view) = self.session.as_mut().and_then(|s| s.view.as_mut()) else { return };
         if view.cursor == cursor {
             return;
         }
         view.cursor = cursor;
-        let hot = hit.is_some_and(|i| view.metrics.close_button(view.layout.cards[i]).contains(x, y));
-        let changed = std::mem::replace(&mut view.close_hot, hot) != hot;
-        match (hit, &self.session) {
-            (Some(i), Some(s)) if i != s.selected => self.select(i),
-            (Some(i), _) if changed => self.redraw_cards(&[i]),
-            (None, Some(s)) if changed => self.redraw_cards(&[s.selected]),
-            _ => {}
+        if view.mouse.is_none() {
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd,
+                ..Default::default()
+            };
+            let _ = unsafe { TrackMouseEvent(&mut track) };
         }
+        self.set_mouse(Some((x, y)));
+    }
+
+    pub fn on_mouse_leave(&mut self) {
+        self.set_mouse(None);
+    }
+
+    fn set_mouse(&mut self, mouse: Option<(f32, f32)>) {
+        let Some(view) = self.session.as_mut().and_then(|s| s.view.as_mut()) else { return };
+        let old = view.hover();
+        view.mouse = mouse;
+        let new = view.hover();
+        if old == new {
+            return;
+        }
+        let mut changed: Vec<usize> = old.0.into_iter().chain(new.0).collect();
+        changed.dedup();
+        self.redraw_cards(&changed);
     }
 
     pub fn on_click(&mut self, x: f32, y: f32, middle: bool) {
-        let Some(i) = self.hit(x, y) else { return };
-        self.select(i);
-        let on_close = self.session.as_ref().and_then(|s| s.view.as_ref()).is_some_and(|v| {
-            v.metrics.close_button(v.layout.cards[i]).contains(x, y)
-        });
-        if middle || on_close {
-            self.close_selected();
+        let Some(session) = &mut self.session else { return };
+        let Some(view) = &session.view else { return };
+        let Some(i) = view.hit(x, y) else { return };
+        if middle || view.on_close_button(i, x, y) {
+            self.close_window(i);
         } else {
+            session.selected = i;
             hook::set_closed();
             self.commit();
         }
@@ -207,11 +225,6 @@ impl Overlay {
         }
     }
 
-    fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        let view = self.session.as_ref()?.view.as_ref()?;
-        view.layout.cards.iter().position(|c| c.contains(x, y))
-    }
-
     fn select(&mut self, index: usize) {
         let Some(session) = &mut self.session else { return };
         if index == session.selected || index >= session.cards.len() {
@@ -221,11 +234,11 @@ impl Overlay {
         self.redraw_cards(&[old, index]);
     }
 
-    fn close_selected(&mut self) {
+    fn close_window(&self, index: usize) {
         // The card goes away in `tick`, once the app has really closed: it may
         // ask to save first, or refuse.
-        if let Some(hwnd) = self.session.as_ref().and_then(Session::selected_window) {
-            tasks::close(hwnd);
+        if let Some(card) = self.session.as_ref().and_then(|s| s.cards.get(index)) {
+            tasks::close(card.task.hwnd);
         }
     }
 
@@ -270,7 +283,7 @@ impl Overlay {
         // Needs Windows 11 22H2. Without it we paint a solid background.
         let opaque = set_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &DWMSBT_TRANSIENTWINDOW).is_err();
         let layout = Layout::default();
-        session.view = Some(View { work: info.rcWork, metrics, theme, opaque, layout, close_hot: false, cursor });
+        session.view = Some(View { work: info.rcWork, metrics, theme, opaque, layout, mouse: None, cursor });
 
         let icon_size = (32.0 * metrics.scale) as u32;
         let open: Vec<isize> = session.cards.iter().map(|c| c.task.hwnd.0 as isize).collect();
@@ -330,6 +343,7 @@ impl Overlay {
     fn draw(&mut self, area: Option<Rect>) {
         let Some(session) = &self.session else { return };
         let Some(view) = &session.view else { return };
+        let (hovered, close_hot) = view.hover();
         let cards = session.cards.iter().map(|card| CardView {
             hwnd: card.task.hwnd.0 as isize,
             title: &card.task.title,
@@ -342,9 +356,27 @@ impl Overlay {
             opaque: view.opaque,
             cards: cards.collect(),
             selected: session.selected,
-            close_hot: view.close_hot,
+            hovered,
+            close_hot,
         };
         let _ = self.renderer.draw(self.hwnd, &scene, area);
+    }
+}
+
+impl View {
+    fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        self.layout.cards.iter().position(|c| c.contains(x, y))
+    }
+
+    fn on_close_button(&self, card: usize, x: f32, y: f32) -> bool {
+        self.metrics.close_button(self.layout.cards[card]).contains(x, y)
+    }
+
+    /// The card under the mouse, and whether it is on that card's close button.
+    fn hover(&self) -> (Option<usize>, bool) {
+        let Some((x, y)) = self.mouse else { return (None, false) };
+        let card = self.hit(x, y);
+        (card, card.is_some_and(|i| self.on_close_button(i, x, y)))
     }
 }
 

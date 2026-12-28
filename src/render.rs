@@ -31,6 +31,7 @@ pub struct Scene<'a> {
     pub opaque: bool,
     pub cards: Vec<CardView<'a>>,
     pub selected: usize,
+    pub hovered: Option<usize>,
     pub close_hot: bool,
 }
 
@@ -152,7 +153,7 @@ impl Renderer {
                 && bounds.y < area.y + area.h
                 && area.y < bounds.y + bounds.h;
             if overlaps {
-                self.paint_card(scene, fonts, card, bounds, i == scene.selected);
+                self.paint_card(scene, fonts, card, bounds, i == scene.selected, scene.hovered == Some(i));
             }
         }
 
@@ -162,11 +163,13 @@ impl Renderer {
         }
     }
 
-    unsafe fn paint_card(&self, scene: &Scene, fonts: &Fonts, card: &CardView, bounds: Rect, selected: bool) {
+    unsafe fn paint_card(&self, scene: &Scene, fonts: &Fonts, card: &CardView, bounds: Rect, selected: bool, hovered: bool) {
         let (m, theme) = (scene.metrics, scene.theme);
         let s = m.scale;
+        if hovered {
+            self.fill(bounds, 8.0 * s, theme.hover);
+        }
         if selected {
-            self.fill(bounds, 8.0 * s, theme.selected);
             // Inset by half the stroke so the ring stays inside the card.
             let ring = Rect { x: bounds.x + s, y: bounds.y + s, w: bounds.w - 2.0 * s, h: bounds.h - 2.0 * s };
             self.brush.SetColor(&theme.accent);
@@ -179,11 +182,11 @@ impl Renderer {
 
         let close = m.close_button(bounds);
         let left = icon.x + icon.w + 8.0 * s;
-        let right = if selected { close.x - 4.0 * s } else { bounds.x + bounds.w - m.inner };
+        let right = if hovered { close.x - 4.0 * s } else { bounds.x + bounds.w - m.inner };
         let title = Rect { x: left, y: bounds.y, w: (right - left).max(0.0), h: m.header };
         self.text(card.title, &fonts.title, title, theme.text);
 
-        if selected {
+        if hovered {
             if scene.close_hot {
                 self.fill(close, 4.0 * s, D2D1_COLOR_F { r: 0.77, g: 0.17, b: 0.11, a: 1.0 });
             }

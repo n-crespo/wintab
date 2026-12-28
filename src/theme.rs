@@ -10,7 +10,7 @@ pub struct Theme {
     pub background: D2D1_COLOR_F,
     pub text: D2D1_COLOR_F,
     pub text_dim: D2D1_COLOR_F,
-    pub selected: D2D1_COLOR_F,
+    pub hover: D2D1_COLOR_F,
     pub well: D2D1_COLOR_F,
     pub accent: D2D1_COLOR_F,
 }
@@ -39,7 +39,7 @@ impl Theme {
             background: rgb(base, base, base, 1.0),
             text: rgb(ink, ink, ink, 0.92),
             text_dim: rgb(ink, ink, ink, 0.6),
-            selected: rgb(ink, ink, ink, if dark { 0.12 } else { 0.08 }),
+            hover: rgb(ink, ink, ink, if dark { 0.12 } else { 0.08 }),
             well: rgb(ink, ink, ink, 0.05),
             accent,
         }

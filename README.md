@@ -21,7 +21,8 @@ right-click the tray icon and tick **Start at login**.
 | Release Alt, Enter, click | Switch to the selected window |
 | Ctrl+Alt+Tab | Stay open after releasing the keys |
 | Arrows, Home, End, mouse wheel | Move the selection. Holding a key stops at the end |
-| Delete, middle click, × | Close the window |
+| Delete | Close the selected window |
+| Middle click, × | Close the window under the mouse |
 | Esc, click outside | Cancel |
 
 `win-tab --quit` stops the running copy.
