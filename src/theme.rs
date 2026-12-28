@@ -14,6 +14,8 @@ pub struct Theme {
     pub edge: D2D1_COLOR_F,
     pub text: D2D1_COLOR_F,
     pub text_dim: D2D1_COLOR_F,
+    /// Plain white in dark mode, like the YASB bar.
+    pub title: D2D1_COLOR_F,
     pub hover: D2D1_COLOR_F,
     pub selection: D2D1_COLOR_F,
 }
@@ -37,6 +39,7 @@ impl Theme {
             edge: rgb(ink, ink, ink, 0.18),
             text: rgb(ink, ink, ink, 0.92),
             text_dim: rgb(ink, ink, ink, 0.6),
+            title: rgb(ink, ink, ink, 1.0),
             hover: rgb(ink, ink, ink, if dark { 0.08 } else { 0.05 }),
             selection: rgb(ink, ink, ink, if dark { 0.2 } else { 0.14 }),
         }

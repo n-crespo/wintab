@@ -26,8 +26,9 @@ pub struct Metrics {
     pub scale: f32,
     pub pad: f32,
     pub gap: f32,
-    /// Corner radius of a card.
-    pub radius: f32,
+    /// Slightly less than the corners of a typical app icon, so that the
+    /// curves around it, which grow with each gap, do not get too round.
+    pub icon_radius: f32,
     pub inner: f32,
     pub icon: f32,
     /// Height of the line under each row, where the selected title goes.
@@ -38,18 +39,21 @@ impl Metrics {
     pub fn new(scale: f32) -> Self {
         Self {
             scale,
-            pad: 16.0 * scale,
+            pad: 10.0 * scale,
             gap: 4.0 * scale,
-            radius: 16.0 * scale,
-            inner: 10.0 * scale,
+            icon_radius: 16.0 * scale,
+            inner: 6.0 * scale,
             icon: (88.0 * scale).round(),
-            title: 30.0 * scale,
+            title: 26.0 * scale,
         }
     }
 
-    /// Follows the curve of the cards in the corners.
+    pub fn card_radius(&self) -> f32 {
+        self.icon_radius + self.inner
+    }
+
     pub fn panel_radius(&self) -> f32 {
-        self.radius + self.pad
+        self.card_radius() + self.pad
     }
 
     /// Whole pixels, so that the icon is not blurred.
@@ -200,17 +204,17 @@ mod tests {
 
     #[test]
     fn rows_are_balanced() {
-        let l = layout(12);
+        let l = layout(16);
         let last = l.cards.last().unwrap().y;
-        assert_eq!(l.cards.iter().filter(|c| c.y == last).count(), 6);
+        assert_eq!(l.cards.iter().filter(|c| c.y == last).count(), 8);
     }
 
     #[test]
     fn vertical_navigation_wraps_and_keeps_the_column() {
-        let l = layout(12);
-        assert_eq!(l.vertical(1, true), 7);
-        assert_eq!(l.vertical(7, true), 1);
-        assert_eq!(l.vertical(0, false), 6);
+        let l = layout(16);
+        assert_eq!(l.vertical(1, true), 9);
+        assert_eq!(l.vertical(9, true), 1);
+        assert_eq!(l.vertical(0, false), 8);
         assert_eq!(layout(2).vertical(1, true), 1);
         assert_eq!(layout(0).vertical(0, true), 0);
     }

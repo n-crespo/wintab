@@ -44,7 +44,8 @@ pub struct Renderer {
 
 struct Fonts {
     scale: f32,
-    text: IDWriteTextFormat,
+    title: IDWriteTextFormat,
+    message: IDWriteTextFormat,
     icons: IDWriteTextFormat,
 }
 
@@ -172,14 +173,14 @@ impl Renderer {
         }
         if scene.cards.is_empty() {
             let panel = Rect { x: 0.0, y: 0.0, w: layout.width, h: layout.height };
-            self.text("No open windows", &fonts.text, panel, scene.theme.text_dim);
+            self.text("No open windows", &fonts.message, panel, scene.theme.text_dim);
         }
     }
 
     unsafe fn paint_card(&self, scene: &Scene, fonts: &Fonts, card: &CardView, bounds: Rect, selected: bool, hovered: bool) {
         let (m, theme) = (scene.metrics, scene.theme);
         if selected || hovered {
-            self.fill(bounds, m.radius, if selected { theme.selection } else { theme.hover });
+            self.fill(bounds, m.card_radius(), if selected { theme.selection } else { theme.hover });
         }
         self.icon(card.hwnd, m.icon_area(bounds));
 
@@ -200,13 +201,13 @@ impl Renderer {
         let limit = scene.layout.width - 2.0 * m.pad;
         let text: Vec<u16> = title.encode_utf16().collect();
         let mut size = DWRITE_TEXT_METRICS::default();
-        let Ok(measured) = self.dwrite.CreateTextLayout(&text, &fonts.text, limit, m.title) else { return };
-        if measured.GetMetrics(&mut size).is_err() {
+        let Ok(layout) = self.dwrite.CreateTextLayout(&text, &fonts.title, limit, m.title) else { return };
+        if layout.GetMetrics(&mut size).is_err() {
             return;
         }
         let w = (size.width.ceil() + 2.0).min(limit);
         let x = (card.x + (card.w - w) / 2.0).clamp(m.pad, m.pad + limit - w);
-        self.text(title, &fonts.text, Rect { x, y: card.y + card.h, w, h: m.title }, scene.theme.text);
+        self.text(title, &fonts.title, Rect { x, y: card.y + card.h, w, h: m.title }, scene.theme.title);
     }
 
     unsafe fn icon(&self, hwnd: isize, at: Rect) {
@@ -242,11 +243,11 @@ impl Renderer {
         if self.fonts.as_ref().is_some_and(|f| f.scale == scale) {
             return Ok(());
         }
-        let format = |family, size: f32, align| unsafe {
+        let format = |family, weight, size: f32, align| unsafe {
             let format = self.dwrite.CreateTextFormat(
                 family,
                 None,
-                DWRITE_FONT_WEIGHT_NORMAL,
+                weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 size * scale,
@@ -265,11 +266,18 @@ impl Renderer {
             true => w!("Segoe Fluent Icons"),
             false => w!("Segoe MDL2 Assets"),
         };
-        // Body size from the Windows 11 type ramp.
+        // The same text as the YASB bar. Aptos comes with Office, not Windows.
+        let title_family = match self.has_font(w!("Aptos")) {
+            true => w!("Aptos"),
+            false => w!("Segoe UI Variable Small"),
+        };
+        let (normal, bold, centre) =
+            (DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
         self.fonts = Some(Fonts {
             scale,
-            text: format(w!("Segoe UI Variable Text"), 14.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
-            icons: format(icon_family, 10.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            title: format(title_family, bold, 12.0, centre)?,
+            message: format(w!("Segoe UI Variable Text"), normal, 14.0, centre)?,
+            icons: format(icon_family, normal, 10.0, centre)?,
         });
         Ok(())
     }
