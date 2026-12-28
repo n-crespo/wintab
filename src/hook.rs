@@ -13,8 +13,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// wParam: 1 to start from the end of the list. lParam: 1 to stay open.
 pub const WM_OPEN: u32 = WM_APP;
-/// wParam: virtual key. lParam: 1 if Shift is down.
+/// wParam: virtual key. lParam: `KEY_SHIFT` and `KEY_REPEAT` flags.
 pub const WM_KEY: u32 = WM_APP + 1;
+pub const KEY_SHIFT: isize = 1;
+/// The key is being held down, rather than pressed again.
+pub const KEY_REPEAT: isize = 2;
 pub const WM_COMMIT: u32 = WM_APP + 2;
 pub const WM_CANCEL: u32 = WM_APP + 3;
 
@@ -172,7 +175,9 @@ fn handle(key: &KBDLLHOOKSTRUCT) -> bool {
         return SWALLOWED.with_borrow_mut(|s| std::mem::take(&mut s[slot]));
     }
 
-    let swallow = if state == CLOSED { try_open(vk) } else { on_open_key(vk, state) };
+    // A press with no release since the last one we swallowed is a repeat.
+    let repeat = SWALLOWED.with_borrow(|s| s[slot]);
+    let swallow = if state == CLOSED { try_open(vk) } else { on_open_key(vk, state, repeat) };
     SWALLOWED.with_borrow_mut(|s| s[slot] = swallow);
     swallow
 }
@@ -189,7 +194,7 @@ fn try_open(vk: VIRTUAL_KEY) -> bool {
     true
 }
 
-fn on_open_key(vk: VIRTUAL_KEY, state: u8) -> bool {
+fn on_open_key(vk: VIRTUAL_KEY, state: u8, repeat: bool) -> bool {
     if is_alt(vk) {
         if state == STICKY {
             press_nothing();
@@ -207,7 +212,11 @@ fn on_open_key(vk: VIRTUAL_KEY, state: u8) -> bool {
     match vk {
         VK_ESCAPE => finish(WM_CANCEL),
         VK_RETURN => finish(WM_COMMIT),
-        _ => post(WM_KEY, vk.0 as usize, is_down(VK_SHIFT) as isize),
+        _ => {
+            let shift = if is_down(VK_SHIFT) { KEY_SHIFT } else { 0 };
+            let repeat = if repeat { KEY_REPEAT } else { 0 };
+            post(WM_KEY, vk.0 as usize, shift | repeat);
+        }
     }
     true
 }

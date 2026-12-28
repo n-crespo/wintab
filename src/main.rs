@@ -121,7 +121,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     let (x, y) = (lparam.0 as i16 as f32, (lparam.0 >> 16) as i16 as f32);
     match msg {
         hook::WM_OPEN => with_overlay(|o| o.open(wparam.0 == 1, lparam.0 == 1)),
-        hook::WM_KEY => with_overlay(|o| o.on_key(VIRTUAL_KEY(wparam.0 as u16), lparam.0 == 1)),
+        hook::WM_KEY => with_overlay(|o| {
+            let has = |flag| lparam.0 & flag != 0;
+            o.on_key(VIRTUAL_KEY(wparam.0 as u16), has(hook::KEY_SHIFT), has(hook::KEY_REPEAT));
+        }),
         hook::WM_COMMIT => with_overlay(|o| o.commit()),
         hook::WM_CANCEL => with_overlay(|o| o.close()),
         icons::WM_ICON => {
@@ -134,7 +137,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         WM_MBUTTONUP => with_overlay(|o| o.on_click(x, y, true)),
         WM_MOUSEWHEEL => {
             let up = (wparam.0 >> 16) as i16 > 0;
-            with_overlay(|o| o.on_key(VK_TAB, up));
+            with_overlay(|o| o.on_key(VK_TAB, up, false));
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_PAINT => {

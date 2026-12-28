@@ -128,7 +128,7 @@ impl Overlay {
         }
     }
 
-    pub fn on_key(&mut self, vk: VIRTUAL_KEY, shift: bool) {
+    pub fn on_key(&mut self, vk: VIRTUAL_KEY, shift: bool, repeat: bool) {
         let Some(session) = &self.session else { return };
         let count = session.cards.len();
         let current = session.selected;
@@ -140,16 +140,21 @@ impl Overlay {
         let rows = session.view.as_ref().map(|v| &v.layout);
         let above = rows.map_or(current, |l| l.vertical(current, false));
         let below = rows.map_or(current, |l| l.vertical(current, true));
-        match vk {
-            VK_TAB => self.select(step(!shift)),
-            VK_RIGHT => self.select(step(true)),
-            VK_LEFT => self.select(step(false)),
-            VK_DOWN => self.select(below),
-            VK_UP => self.select(above),
-            VK_HOME => self.select(0),
-            VK_END => self.select(count.saturating_sub(1)),
-            VK_DELETE => self.close_selected(),
-            _ => {}
+        let (target, forward) = match vk {
+            VK_TAB => (step(!shift), !shift),
+            VK_RIGHT => (step(true), true),
+            VK_LEFT => (step(false), false),
+            VK_DOWN => (below, true),
+            VK_UP => (above, false),
+            VK_HOME => (0, false),
+            VK_END => (count.saturating_sub(1), true),
+            VK_DELETE => return self.close_selected(),
+            _ => return,
+        };
+        // Holding a key stops at the end. Pressing it again wraps around.
+        let wrapped = if forward { target < current } else { target > current };
+        if !(repeat && wrapped) {
+            self.select(target);
         }
     }
 

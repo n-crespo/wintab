@@ -20,7 +20,7 @@ right-click the tray icon and tick **Start at login**.
 | Alt+Tab, Alt+Shift+Tab | Next, previous window. A quick tap switches without showing anything |
 | Release Alt, Enter, click | Switch to the selected window |
 | Ctrl+Alt+Tab | Stay open after releasing the keys |
-| Arrows, Home, End, mouse wheel | Move the selection |
+| Arrows, Home, End, mouse wheel | Move the selection. Holding a key stops at the end |
 | Delete, middle click, × | Close the window |
 | Esc, click outside | Cancel |
 
