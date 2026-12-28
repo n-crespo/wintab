@@ -4,14 +4,10 @@ use std::ffi::c_void;
 
 use windows::core::{Owned, BOOL, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DwmGetWindowAttribute, DWMWA_CLOAKED, DWM_CLOAKED_APP,
-};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::hook;
@@ -30,17 +26,12 @@ impl Task {
 }
 
 /// Lists windows, most recently used first.
+#[derive(Default)]
 pub struct Tasks {
-    desktops: Option<IVirtualDesktopManager>,
     recent: Vec<isize>,
 }
 
 impl Tasks {
-    pub fn new() -> Self {
-        let desktops = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) };
-        Self { desktops: desktops.ok(), recent: Vec::new() }
-    }
-
     /// Records that `hwnd` came to the foreground. Z-order alone is a poor
     /// guide: topmost windows and tiling window managers both distort it.
     pub fn touch(&mut self, hwnd: HWND) {
@@ -61,55 +52,36 @@ impl Tasks {
         unsafe {
             let _ = EnumWindows(Some(collect), LPARAM(&mut all as *mut _ as isize));
         }
-        let mut found: Vec<HWND> = all.into_iter().filter(|&h| self.is_task(h)).collect();
+        let mut found: Vec<HWND> = all.into_iter().filter(|&h| is_task(h)).collect();
         // Stable sort: windows never focused since we started keep their Z-order.
         found.sort_by_key(|h| {
             self.recent.iter().position(|&r| r == h.0 as isize).unwrap_or(usize::MAX)
         });
         found.into_iter().map(describe).collect()
     }
+}
 
-    fn is_task(&self, hwnd: HWND) -> bool {
-        unsafe {
-            if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
-                return false;
-            }
-            let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
-            if ex.contains(WS_EX_TOOLWINDOW) {
-                return false;
-            }
-            if !ex.contains(WS_EX_APPWINDOW) {
-                let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| IsWindowVisible(o).as_bool());
-                if owned || ex.contains(WS_EX_NOACTIVATE) {
-                    return false;
-                }
-            }
-            let mut r = RECT::default();
-            let _ = GetWindowRect(hwnd, &mut r);
-            if r.right <= r.left || r.bottom <= r.top {
-                return false;
-            }
-            let class = class_name(hwnd);
-            if class == "Progman" || class == "Windows.UI.Core.CoreWindow" {
-                return false;
-            }
-            let cloaked = cloak_state(hwnd);
-            if cloaked & DWM_CLOAKED_APP != 0 {
-                return false;
-            }
-            // The shell cloaks windows on other virtual desktops, but tiling
-            // window managers cloak the same way to hide their workspaces.
-            // Those windows are still on the current desktop, so keep them.
-            // An empty UWP frame is cloaked too, and is not a real window.
-            cloaked == 0
-                || (self.on_current_desktop(hwnd)
-                    && (class != "ApplicationFrameWindow" || has_core_window(hwnd)))
+fn is_task(hwnd: HWND) -> bool {
+    unsafe {
+        // Windows on other virtual desktops are cloaked, and so are those a
+        // tiling window manager such as GlazeWM hides on other workspaces.
+        if !IsWindowVisible(hwnd).as_bool() || is_cloaked(hwnd) || GetWindowTextLengthW(hwnd) == 0 {
+            return false;
         }
-    }
-
-    fn on_current_desktop(&self, hwnd: HWND) -> bool {
-        let Some(desktops) = &self.desktops else { return false };
-        unsafe { desktops.IsWindowOnCurrentVirtualDesktop(hwnd).is_ok_and(|b| b.as_bool()) }
+        let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
+        if ex.contains(WS_EX_TOOLWINDOW) {
+            return false;
+        }
+        if !ex.contains(WS_EX_APPWINDOW) {
+            let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| IsWindowVisible(o).as_bool());
+            if owned || ex.contains(WS_EX_NOACTIVATE) {
+                return false;
+            }
+        }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(hwnd, &mut r);
+        let empty = r.right <= r.left || r.bottom <= r.top;
+        !empty && !matches!(class_name(hwnd).as_str(), "Progman" | "Windows.UI.Core.CoreWindow")
     }
 }
 
@@ -169,16 +141,12 @@ fn describe(hwnd: HWND) -> Task {
     Task { hwnd, title, haystack }
 }
 
-fn cloak_state(hwnd: HWND) -> u32 {
+fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
     }
-    cloaked
-}
-
-fn has_core_window(hwnd: HWND) -> bool {
-    unsafe { FindWindowExW(Some(hwnd), None, windows::core::w!("Windows.UI.Core.CoreWindow"), None).is_ok() }
+    cloaked != 0
 }
 
 unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {

@@ -72,7 +72,7 @@ impl Overlay {
         unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins)? };
         let _ = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND);
         let _ = set_attribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &BOOL(1));
-        Ok(Self { hwnd, tasks: Tasks::new(), renderer: Renderer::new()?, session: None })
+        Ok(Self { hwnd, tasks: Tasks::default(), renderer: Renderer::new()?, session: None })
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {

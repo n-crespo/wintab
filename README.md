@@ -33,9 +33,10 @@ right-click the tray icon and tick **Start at login**.
   an elevated window (such as Task Manager) has focus, so you get the built-in
   Alt+Tab there. Choose **Restart as administrator** in the tray menu to cover
   those too. Turn on **Start at login** while elevated and it will start elevated.
-- **Virtual desktops.** Only windows on the current desktop are listed. Windows
-  that a tiling window manager such as GlazeWM hides on its own workspaces are
-  included.
+- **Desktops and workspaces.** Only windows on the current virtual desktop are
+  listed. The same goes for GlazeWM workspaces, as long as its `hide_method` is
+  `cloak` or `hide`. With several monitors, the workspace showing on each one
+  counts as current.
 - **Windows version.** The blurred background needs Windows 11 22H2 or later.
   Older versions get a solid one.
 
