@@ -39,4 +39,5 @@ To show app icons instead of previews, set `WINDOW_PREVIEWS` to `false` in
 - **Updating while elevated.** Quit wintab from the tray before `just install`.
 - **Workspaces.** Only windows on the current virtual desktop or GlazeWM
   workspace are listed. GlazeWM's `hide_method` must be `cloak` or `hide`.
+  With GlazeWM, windows appear in its layout order, otherwise most recent first.
 - **Windows version.** The blurred background and shadow need Windows 11.

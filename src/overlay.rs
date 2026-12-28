@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::backdrop::Backdrop;
 use crate::config::WINDOW_PREVIEWS;
 use crate::icons::{self, Icon};
+use crate::glazewm;
 use crate::layout::{Layout, Metrics, Rect};
 use crate::preview::Preview;
 use crate::render::{CardView, Renderer, Scene};
@@ -36,6 +37,8 @@ pub struct Overlay {
     /// Missing before Windows 11. We then paint a solid background.
     backdrop: Option<Backdrop>,
     shadow: Option<Shadow>,
+    /// The order GlazeWM last gave us. Empty without it.
+    order: Vec<isize>,
     session: Option<Session>,
 }
 
@@ -68,7 +71,7 @@ impl Overlay {
         unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins)? };
         let _ = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_DONOTROUND);
         let _ = set_attribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &BOOL(1));
-        Ok(Self { hwnd, tasks: Tasks::default(), renderer: Renderer::new()?, backdrop: Backdrop::new().ok(), shadow: Shadow::new().ok(), session: None })
+        Ok(Self { hwnd, tasks: Tasks::default(), renderer: Renderer::new()?, backdrop: Backdrop::new().ok(), shadow: Shadow::new().ok(), order: Vec::new(), session: None })
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
@@ -78,13 +81,18 @@ impl Overlay {
     pub fn open(&mut self, reverse: bool, sticky: bool) {
         self.close();
         let foreground = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
-        let tasks = self.tasks.list();
-        let on_first = tasks.first().is_some_and(|t| t.hwnd == foreground);
-        let selected = match tasks.len() {
-            0 | 1 => 0,
-            n if reverse => n - 1,
-            // From the desktop, the most recent window is the one to go to.
-            _ => on_first as usize,
+        let mut tasks = self.tasks.list();
+        let current = tasks.iter().find(|t| t.hwnd == foreground).map(|t| t.hwnd);
+        // The most recent window other than the current one.
+        let previous = tasks.iter().map(|t| t.hwnd).find(|&h| Some(h) != current);
+        sort(&mut tasks, &self.order);
+        // The answer updates the order, normally before the panel shows.
+        glazewm::request_order(self.hwnd);
+
+        let position = |hwnd: Option<HWND>| tasks.iter().position(|t| Some(t.hwnd) == hwnd);
+        let selected = match position(current).unwrap_or(0) {
+            i if reverse => (i + tasks.len().max(1) - 1) % tasks.len().max(1),
+            i => position(previous).unwrap_or(i),
         };
         self.session = Some(Session { tasks, previews: HashMap::new(), selected, sticky, view: None });
         unsafe {
@@ -220,6 +228,20 @@ impl Overlay {
         if let Some(i) = position {
             self.redraw_cards(&[i]);
         }
+    }
+
+    pub fn on_order(&mut self, order: Vec<isize>) {
+        self.order = order;
+        let Some(session) = &mut self.session else { return };
+        let before: Vec<HWND> = session.tasks.iter().map(|t| t.hwnd).collect();
+        let selected = session.selected_window();
+        sort(&mut session.tasks, &self.order);
+        if session.tasks.iter().map(|t| t.hwnd).eq(before) {
+            return;
+        }
+        session.selected = session.tasks.iter().position(|t| Some(t.hwnd) == selected).unwrap_or(0);
+        self.arrange();
+        self.redraw();
     }
 
     pub fn repaint(&self) {
@@ -409,6 +431,11 @@ impl Session {
     fn selected_window(&self) -> Option<HWND> {
         self.tasks.get(self.selected).map(|t| t.hwnd)
     }
+}
+
+/// Windows that are not in `order` go last and stay most recent first.
+fn sort(tasks: &mut [Task], order: &[isize]) {
+    tasks.sort_by_key(|t| order.iter().position(|&h| h == t.hwnd.0 as isize).unwrap_or(usize::MAX));
 }
 
 fn set_attribute<T>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: &T) -> Result<()> {

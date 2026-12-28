@@ -3,6 +3,7 @@
 mod autostart;
 mod backdrop;
 mod config;
+mod glazewm;
 mod hook;
 mod icons;
 mod layout;
@@ -150,6 +151,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         icons::WM_ICON => {
             let icon = Box::from_raw(lparam.0 as *mut icons::Icon);
             with_overlay(|o| o.on_icon(*icon));
+        }
+        glazewm::WM_ORDER => {
+            let order = Box::from_raw(lparam.0 as *mut Vec<isize>);
+            with_overlay(|o| o.on_order(*order));
         }
         WM_TIMER => with_overlay(|o| o.on_timer(wparam.0)),
         WM_MOUSEMOVE => with_overlay(|o| o.on_mouse_move(x, y)),
