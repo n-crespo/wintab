@@ -145,14 +145,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "win-tab"
-version = "0.1.0"
-dependencies = [
- "windows",
- "winresource",
-]
-
-[[package]]
 name = "windows"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -296,4 +288,12 @@ checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
 dependencies = [
  "toml",
  "version_check",
+]
+
+[[package]]
+name = "wintab"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "winresource",
 ]

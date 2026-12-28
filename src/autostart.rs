@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::Variant::VARIANT;
 
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const NAME: PCWSTR = w!("win-tab");
+const NAME: PCWSTR = w!("wintab");
 
 pub fn is_elevated() -> bool {
     unsafe {
@@ -64,7 +64,7 @@ fn has_run_value() -> bool {
 }
 
 fn task_name() -> BSTR {
-    BSTR::from("win-tab")
+    BSTR::from("wintab")
 }
 
 fn task_folder() -> Result<ITaskFolder> {

@@ -23,7 +23,7 @@ pub fn add(hwnd: HWND) {
     let mut data = data(hwnd);
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = WM_TRAY;
-    for (to, from) in data.szTip.iter_mut().zip("win-tab".encode_utf16()) {
+    for (to, from) in data.szTip.iter_mut().zip("wintab".encode_utf16()) {
         *to = from;
     }
     unsafe {

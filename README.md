@@ -1,4 +1,4 @@
-# win-tab
+# wintab
 
 A small Alt+Tab replacement for Windows, written in Rust. It shows live window
 previews and uses no CPU while idle.
@@ -9,7 +9,7 @@ previews and uses no CPU while idle.
 cargo build --release
 ```
 
-Copy `target\release\win-tab.exe` somewhere permanent and run it. It takes over
+Copy `target\release\wintab.exe` somewhere permanent and run it. It takes over
 Alt+Tab straight away and gives it back when you quit. To start it with Windows,
 right-click the tray icon and tick **Start at login**.
 
@@ -25,7 +25,7 @@ right-click the tray icon and tick **Start at login**.
 | Middle click, × | Close the window under the mouse |
 | Esc, click outside | Cancel |
 
-`win-tab --quit` stops the running copy.
+`wintab --quit` stops the running copy.
 
 ## Good to know
 

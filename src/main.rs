@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use overlay::Overlay;
 
-const CLASS: PCWSTR = w!("win-tab");
+const CLASS: PCWSTR = w!("wintab");
 
 thread_local! {
     static OVERLAY: RefCell<Option<Overlay>> = const { RefCell::new(None) };
@@ -47,7 +47,7 @@ fn main() -> Result<()> {
 
         // Only one instance may run. After "Restart as administrator", wait
         // for the old one to leave. An error means an elevated one is running.
-        let Ok(mutex) = CreateMutexW(None, false, w!("win-tab-instance")) else { return Ok(()) };
+        let Ok(mutex) = CreateMutexW(None, false, w!("wintab-instance")) else { return Ok(()) };
         let wait = if flag("--wait") { 5000 } else { 0 };
         if WaitForSingleObject(mutex, wait) == WAIT_TIMEOUT {
             return Ok(());
@@ -71,7 +71,7 @@ unsafe fn run() -> Result<()> {
     let hwnd = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
         CLASS,
-        w!("win-tab"),
+        w!("wintab"),
         WS_POPUP,
         0, 0, 0, 0,
         None, None, Some(instance), None,
@@ -178,7 +178,7 @@ unsafe fn on_tray(hwnd: HWND) {
         Some(tray::Command::ToggleAutostart) => {
             if let Err(error) = autostart::set(!enabled) {
                 let text = HSTRING::from(format!("Could not change the startup setting.\n\n{}", error.message()));
-                MessageBoxW(Some(hwnd), &text, w!("win-tab"), MB_ICONWARNING);
+                MessageBoxW(Some(hwnd), &text, w!("wintab"), MB_ICONWARNING);
             }
         }
         Some(tray::Command::Elevate) => {
