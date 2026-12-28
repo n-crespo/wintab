@@ -46,7 +46,7 @@ pub struct Renderer {
 struct Fonts {
     scale: f32,
     title: IDWriteTextFormat,
-    footer: IDWriteTextFormat,
+    message: IDWriteTextFormat,
 }
 
 struct Surface {
@@ -145,7 +145,7 @@ impl Renderer {
     }
 
     unsafe fn paint(&self, scene: &Scene, fonts: &Fonts, area: Rect) {
-        let (layout, m) = (scene.layout, scene.metrics);
+        let layout = scene.layout;
         for (i, (card, &bounds)) in scene.cards.iter().zip(&layout.cards).enumerate() {
             let overlaps = bounds.x < area.x + area.w
                 && area.x < bounds.x + bounds.w
@@ -156,17 +156,9 @@ impl Renderer {
             }
         }
 
-        let footer = Rect {
-            x: m.pad,
-            y: layout.height - m.pad / 2.0 - m.footer,
-            w: layout.width - 2.0 * m.pad,
-            h: m.footer,
-        };
-        let hint = "Del to close   ·   Esc to cancel";
-        self.text(hint, &fonts.footer, footer, scene.theme.text_dim);
         if scene.cards.is_empty() {
-            let body = Rect { x: m.pad, y: m.pad, w: footer.w, h: footer.y - m.pad };
-            self.text("No open windows", &fonts.footer, body, scene.theme.text_dim);
+            let panel = Rect { x: 0.0, y: 0.0, w: layout.width, h: layout.height };
+            self.text("No open windows", &fonts.message, panel, scene.theme.text_dim);
         }
     }
 
@@ -257,7 +249,7 @@ impl Renderer {
         self.fonts = Some(Fonts {
             scale,
             title: format(12.5, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-            footer: format(12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            message: format(12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         });
         Ok(())
     }

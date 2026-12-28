@@ -35,7 +35,6 @@ pub struct Metrics {
     pub gap: f32,
     pub inner: f32,
     pub header: f32,
-    pub footer: f32,
     pub thumb: f32,
     pub min_card: f32,
 }
@@ -44,11 +43,10 @@ impl Metrics {
     pub fn new(scale: f32) -> Self {
         Self {
             scale,
-            pad: 16.0 * scale,
+            pad: 8.0 * scale,
             gap: 4.0 * scale,
             inner: 10.0 * scale,
             header: 32.0 * scale,
-            footer: 32.0 * scale,
             thumb: 170.0 * scale,
             min_card: 130.0 * scale,
         }
@@ -86,7 +84,7 @@ impl Layout {
             let limit = max_w - 2.0 * m.pad;
             let rows = pack(&widths, limit, m.gap).len().max(1) as f32;
             let card_h = thumb + m.header + m.inner;
-            let height = 2.0 * m.pad + rows * card_h + (rows - 1.0) * m.gap + m.footer;
+            let height = 2.0 * m.pad + rows * card_h + (rows - 1.0) * m.gap;
             if height > max_h && thumb > 24.0 * m.scale {
                 thumb *= 0.95;
                 continue;
