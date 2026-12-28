@@ -149,7 +149,6 @@ name = "win-tab"
 version = "0.1.0"
 dependencies = [
  "windows",
- "windows-numerics",
  "winresource",
 ]
 
