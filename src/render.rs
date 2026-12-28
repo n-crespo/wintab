@@ -48,9 +48,10 @@ struct Fonts {
     icons: IDWriteTextFormat,
 }
 
-struct Surface {
+pub struct Surface {
     dc: HDC,
     bitmap: HBITMAP,
+    bits: *mut u32,
     previous: HGDIOBJ,
     width: i32,
     height: i32,
@@ -275,7 +276,8 @@ impl Renderer {
 }
 
 impl Surface {
-    fn new(width: i32, height: i32) -> Result<Self> {
+    /// Starts out fully transparent.
+    pub fn new(width: i32, height: i32) -> Result<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -292,8 +294,18 @@ impl Surface {
             let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
             let dc = CreateCompatibleDC(None);
             let previous = SelectObject(dc, bitmap.into());
-            Ok(Self { dc, bitmap, previous, width, height })
+            Ok(Self { dc, bitmap, bits: bits.cast(), previous, width, height })
         }
+    }
+
+    pub fn dc(&self) -> HDC {
+        self.dc
+    }
+
+    /// Premultiplied BGRA, row by row.
+    pub fn pixels(&mut self) -> &mut [u32] {
+        // The bitmap lives as long as `self`, and 32-bit rows have no padding.
+        unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height) as usize) }
     }
 }
 

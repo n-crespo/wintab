@@ -1,4 +1,4 @@
-//! The blurred, rounded background and its shadow, in its own window right behind the panel.
+//! The blurred, rounded background, in its own window right behind the panel.
 //! The simpler DWM backdrops only come with 8 pixel corners. DWM does all the
 //! drawing here too, so this needs no GPU device in our process.
 
@@ -14,22 +14,15 @@ use windows::Win32::System::WinRT::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::UI::Color;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{
-    CompositionColorBrush, CompositionDropShadowSourcePolicy, Compositor, ContainerVisual, DropShadow, SpriteVisual,
-    Visual,
-};
-use windows_numerics::{Vector2, Vector3};
+use windows::UI::Composition::{CompositionColorBrush, Compositor, ContainerVisual, SpriteVisual};
+use windows_numerics::Vector2;
 
 use crate::layout::{Metrics, Rect};
 
 pub struct Backdrop {
     hwnd: HWND,
     compositor: Compositor,
-    /// The blur and its tint.
-    panel: ContainerVisual,
-    /// Same shape as the panel and hidden behind it. Only its shadow shows.
-    caster: SpriteVisual,
-    shadow: DropShadow,
+    root: ContainerVisual,
     tint: CompositionColorBrush,
     _target: DesktopWindowTarget,
     _queue: DispatcherQueueController,
@@ -55,9 +48,7 @@ impl Backdrop {
                 ..Default::default()
             });
             let hwnd = CreateWindowExW(
-                // Layered and transparent lets clicks on the shadow through.
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE
-                    | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                 class, None, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None,
             )?;
             let on = BOOL(1);
@@ -65,27 +56,11 @@ impl Backdrop {
 
             let root = compositor.CreateContainerVisual()?;
             root.SetRelativeSizeAdjustment(FILL)?;
-
-            let shadow = compositor.CreateDropShadow()?;
-            shadow.SetColor(BLACK)?;
-            shadow.SetOpacity(0.45)?;
-            // Follow the rounded shape, not the bounds of the layer.
-            shadow.SetSourcePolicy(CompositionDropShadowSourcePolicy::InheritFromVisualContent)?;
-            let caster = compositor.CreateSpriteVisual()?;
-            caster.SetBrush(&compositor.CreateColorBrushWithColor(BLACK)?)?;
-            let shadowed = compositor.CreateLayerVisual()?;
-            shadowed.SetRelativeSizeAdjustment(FILL)?;
-            shadowed.SetShadow(&shadow)?;
-            shadowed.Children()?.InsertAtTop(&caster)?;
-            root.Children()?.InsertAtTop(&shadowed)?;
-
-            let panel = compositor.CreateContainerVisual()?;
-            root.Children()?.InsertAtTop(&panel)?;
             let blur = compositor.CreateHostBackdropBrush()?;
             let tint = compositor.CreateColorBrushWithColor(Color::default())?;
             let layer = |visual: &SpriteVisual| {
                 visual.SetRelativeSizeAdjustment(FILL)?;
-                panel.Children()?.InsertAtTop(visual)
+                root.Children()?.InsertAtTop(visual)
             };
             let visual = compositor.CreateSpriteVisual()?;
             visual.SetBrush(&blur)?;
@@ -97,7 +72,7 @@ impl Backdrop {
             let interop: ICompositorDesktopInterop = compositor.cast()?;
             let target = interop.CreateDesktopWindowTarget(hwnd, false)?;
             target.SetRoot(&root)?;
-            Ok(Self { hwnd, compositor, panel, caster, shadow, tint, _target: target, _queue: queue })
+            Ok(Self { hwnd, compositor, root, tint, _target: target, _queue: queue })
         }
     }
 
@@ -107,27 +82,19 @@ impl Backdrop {
 
     /// Shows the backdrop right behind `panel`, which covers `at`.
     pub fn place(&self, panel: HWND, at: Rect, metrics: &Metrics) {
-        // Room around the panel for the shadow.
-        let margin = (64.0 * metrics.scale).round();
-        let _ = self.shape(margin, Vector2 { x: at.w, y: at.h }, metrics);
-        let (x, y) = ((at.x - margin) as i32, (at.y - margin) as i32);
-        let (w, h) = ((at.w + 2.0 * margin) as i32, (at.h + 2.0 * margin) as i32);
+        let radius = metrics.panel_radius();
+        let r = Vector2 { x: radius, y: radius };
+        if let Ok(clip) = self.compositor.CreateRectangleClipWithSidesAndRadius(0.0, 0.0, at.w, at.h, r, r, r, r) {
+            let _ = self.root.SetClip(&clip);
+        }
+        let (x, y, w, h) = (at.x as i32, at.y as i32, at.w as i32, at.h as i32);
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(panel), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
     }
 
-    fn shape(&self, margin: f32, size: Vector2, metrics: &Metrics) -> Result<()> {
-        let (scale, radius) = (metrics.scale, metrics.panel_radius());
-        let r = Vector2 { x: radius, y: radius };
-        let clip = self.compositor.CreateRectangleClipWithSidesAndRadius(0.0, 0.0, size.x, size.y, r, r, r, r)?;
-        for visual in [self.panel.cast::<Visual>()?, self.caster.cast()?] {
-            visual.SetOffset(Vector3 { x: margin, y: margin, z: 0.0 })?;
-            visual.SetSize(size)?;
-            visual.SetClip(&clip)?;
-        }
-        self.shadow.SetBlurRadius(40.0 * scale)?;
-        self.shadow.SetOffset(Vector3 { x: 0.0, y: 12.0 * scale, z: 0.0 })
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
     }
 
     pub fn hide(&self) {
@@ -137,7 +104,6 @@ impl Backdrop {
     }
 }
 
-const BLACK: Color = Color { A: 255, R: 0, G: 0, B: 0 };
 const FILL: Vector2 = Vector2 { x: 1.0, y: 1.0 };
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

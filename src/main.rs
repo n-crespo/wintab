@@ -7,6 +7,7 @@ mod icons;
 mod layout;
 mod overlay;
 mod render;
+mod shadow;
 mod tasks;
 mod theme;
 mod tray;

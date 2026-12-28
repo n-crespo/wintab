@@ -15,6 +15,7 @@ use crate::backdrop::Backdrop;
 use crate::icons::{self, Icon};
 use crate::layout::{Layout, Metrics, Rect};
 use crate::render::{CardView, Renderer, Scene};
+use crate::shadow::Shadow;
 use crate::tasks::{self, Task, Tasks};
 use crate::theme::Theme;
 use crate::hook;
@@ -31,6 +32,7 @@ pub struct Overlay {
     renderer: Renderer,
     /// Missing before Windows 11. We then paint a solid background.
     backdrop: Option<Backdrop>,
+    shadow: Option<Shadow>,
     session: Option<Session>,
 }
 
@@ -61,7 +63,7 @@ impl Overlay {
         unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins)? };
         let _ = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_DONOTROUND);
         let _ = set_attribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &BOOL(1));
-        Ok(Self { hwnd, tasks: Tasks::default(), renderer: Renderer::new()?, backdrop: Backdrop::new().ok(), session: None })
+        Ok(Self { hwnd, tasks: Tasks::default(), renderer: Renderer::new()?, backdrop: Backdrop::new().ok(), shadow: Shadow::new().ok(), session: None })
     }
 
     pub fn on_foreground(&mut self, hwnd: HWND) {
@@ -104,6 +106,9 @@ impl Overlay {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 if let Some(backdrop) = &self.backdrop {
                     backdrop.hide();
+                }
+                if let Some(shadow) = &self.shadow {
+                    shadow.hide();
                 }
             }
         }
@@ -285,15 +290,22 @@ impl Overlay {
             icons::load(missing, icon_size, hwnd);
         }
 
+        // Stay invisible until the first frame is drawn, so that the panel,
+        // its background and its shadow all appear at once.
+        self.cloak(true);
         self.arrange();
-        unsafe {
-            // Stay invisible until the first frame is drawn.
-            let _ = set_attribute(hwnd, DWMWA_CLOAK, &BOOL(1));
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            self.redraw();
-            let _ = set_attribute(hwnd, DWMWA_CLOAK, &BOOL(0));
-        }
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        self.redraw();
+        self.cloak(false);
         hook::watch_mouse(true);
+    }
+
+    fn cloak(&self, on: bool) {
+        let backdrop = self.backdrop.as_ref().map(Backdrop::hwnd);
+        let shadow = self.shadow.as_ref().map(Shadow::hwnd);
+        for hwnd in [shadow, backdrop, Some(self.hwnd)].into_iter().flatten() {
+            let _ = set_attribute(hwnd, DWMWA_CLOAK, &BOOL(on as i32));
+        }
     }
 
     /// Fits the panel to its cards.
@@ -308,9 +320,14 @@ impl Overlay {
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_NOREDRAW);
         }
+        let at = Rect { x: x as f32, y: y as f32, w: w as f32, h: h as f32 };
+        let mut lowest = self.hwnd;
         if let Some(backdrop) = &self.backdrop {
-            let at = Rect { x: x as f32, y: y as f32, w: w as f32, h: h as f32 };
             backdrop.place(self.hwnd, at, &view.metrics);
+            lowest = backdrop.hwnd();
+        }
+        if let Some(shadow) = &self.shadow {
+            let _ = shadow.place(lowest, at, &view.metrics);
         }
         let _ = self.renderer.resize(w, h);
     }
