@@ -122,9 +122,9 @@ impl Renderer {
             self.target.BindDC(surface.dc, &bounds)?;
             self.target.BeginDraw();
             self.target.PushAxisAlignedClip(&rect(area), D2D1_ANTIALIAS_MODE_ALIASED);
-            // Over acrylic, a light tint keeps text readable on any wallpaper.
-            let alpha = if scene.opaque { 1.0 } else { 0.4 };
-            self.target.Clear(Some(&D2D1_COLOR_F { a: alpha, ..scene.theme.background }));
+            // Transparent pixels show the system acrylic behind them.
+            let clear = if scene.opaque { scene.theme.background } else { D2D1_COLOR_F::default() };
+            self.target.Clear(Some(&clear));
             self.paint(scene, fonts, area);
             self.target.PopAxisAlignedClip();
             self.target.EndDraw(None, None)?;
