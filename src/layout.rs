@@ -74,7 +74,6 @@ impl Metrics {
 pub struct Layout {
     pub width: f32,
     pub height: f32,
-    pub thumb: f32,
     pub cards: Vec<Rect>,
 }
 
@@ -94,20 +93,16 @@ impl Layout {
             }
             let row_w = balanced_width(&widths, limit, m.gap);
             let width = (row_w + 2.0 * m.pad).max(400.0 * m.scale).min(max_w).ceil();
-            let mut layout = Layout { width, height: height.ceil(), thumb, cards: Vec::new() };
-            layout.place(aspects, m);
+            let mut layout = Layout { width, height: height.ceil(), cards: Vec::new() };
+            layout.place(&widths, thumb, m);
             return layout;
         }
     }
 
-    /// Re-places cards without changing the panel or thumbnail size, so the
-    /// panel stays still while the user types a filter.
-    pub fn place(&mut self, aspects: &[f32], m: &Metrics) {
-        let widths = card_widths(aspects, self.thumb, m);
+    fn place(&mut self, widths: &[f32], thumb: f32, m: &Metrics) {
         // The slack absorbs float rounding from the width computed in `new`.
-        let rows = pack(&widths, self.width - 2.0 * m.pad + 0.5, m.gap);
-        let card_h = (self.thumb + m.header + m.inner).floor();
-        self.cards.clear();
+        let rows = pack(widths, self.width - 2.0 * m.pad + 0.5, m.gap);
+        let card_h = (thumb + m.header + m.inner).floor();
         let mut y = m.pad;
         for row in rows {
             let row = &widths[row];
@@ -210,14 +205,6 @@ mod tests {
         let l = layout(6);
         let last = l.cards.last().unwrap().y;
         assert_eq!(l.cards.iter().filter(|c| c.y == last).count(), 3);
-    }
-
-    #[test]
-    fn filtering_keeps_the_panel_size() {
-        let mut l = layout(8);
-        let (w, h) = (l.width, l.height);
-        l.place(&[1.6, 1.0], &Metrics::new(1.0));
-        assert_eq!((l.width, l.height, l.cards.len()), (w, h, 2));
     }
 
     #[test]

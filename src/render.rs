@@ -32,7 +32,6 @@ pub struct Scene<'a> {
     pub cards: Vec<CardView<'a>>,
     pub selected: usize,
     pub close_hot: bool,
-    pub query: &'a str,
 }
 
 pub struct Renderer {
@@ -163,19 +162,11 @@ impl Renderer {
             w: layout.width - 2.0 * m.pad,
             h: m.footer,
         };
-        if scene.query.is_empty() {
-            let hint = "Type to search   ·   Del to close   ·   Esc to cancel";
-            self.text(hint, &fonts.footer, footer, scene.theme.text_dim);
-        } else {
-            let w = (260.0 * m.scale).min(footer.w);
-            let pill = Rect { x: footer.x + (footer.w - w) / 2.0, w, ..footer };
-            self.fill(pill, pill.h / 2.0, scene.theme.selected);
-            self.text(scene.query, &fonts.footer, pill, scene.theme.text);
-        }
+        let hint = "Del to close   ·   Esc to cancel";
+        self.text(hint, &fonts.footer, footer, scene.theme.text_dim);
         if scene.cards.is_empty() {
-            let message = if scene.query.is_empty() { "No open windows" } else { "No matching windows" };
             let body = Rect { x: m.pad, y: m.pad, w: footer.w, h: footer.y - m.pad };
-            self.text(message, &fonts.footer, body, scene.theme.text_dim);
+            self.text("No open windows", &fonts.footer, body, scene.theme.text_dim);
         }
     }
 

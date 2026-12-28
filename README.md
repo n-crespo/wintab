@@ -1,7 +1,7 @@
 # win-tab
 
 A small Alt+Tab replacement for Windows, written in Rust. It shows live window
-previews, lets you type to find a window, and uses no CPU while idle.
+previews and uses no CPU while idle.
 
 ## Install
 
@@ -21,7 +21,6 @@ right-click the tray icon and tick **Start at login**.
 | Release Alt, Enter, click | Switch to the selected window |
 | Ctrl+Alt+Tab | Stay open after releasing the keys |
 | Arrows, Home, End, mouse wheel | Move the selection |
-| Type | Filter by window title or program name |
 | Delete, middle click, × | Close the window |
 | Esc, click outside | Cancel |
 
@@ -46,7 +45,7 @@ right-click the tray icon and tick **Start at login**.
 | --- | --- |
 | `hook.rs` | Keyboard hook on its own thread. Forwards keys to the UI thread |
 | `tasks.rs` | Lists windows by most recent use, and activates or closes them |
-| `overlay.rs` | Switcher state: selection, filter, timers, previews |
+| `overlay.rs` | Switcher state: selection, timers, previews |
 | `layout.rs` | Card geometry, with unit tests |
 | `render.rs` | Draws the panel with software Direct2D |
 | `icons.rs` | Loads icons on a background thread |

@@ -34,11 +34,8 @@ pub struct Overlay {
 /// Everything that exists only while the switcher is open.
 struct Session {
     cards: Vec<Card>,
-    /// Indices into `cards` that match the query, in display order.
-    shown: Vec<usize>,
-    /// Index into `shown`.
+    /// Index into `cards`.
     selected: usize,
-    query: String,
     sticky: bool,
     view: Option<View>,
 }
@@ -90,8 +87,7 @@ impl Overlay {
             // From the desktop, the most recent window is the one to go to.
             _ => on_first as usize,
         };
-        let shown = (0..cards.len()).collect();
-        self.session = Some(Session { cards, shown, selected, query: String::new(), sticky, view: None });
+        self.session = Some(Session { cards, selected, sticky, view: None });
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_SHOW, SHOW_DELAY_MS, None);
             SetTimer(Some(self.hwnd), TIMER_TICK, TICK_MS, None);
@@ -133,8 +129,8 @@ impl Overlay {
     }
 
     pub fn on_key(&mut self, vk: VIRTUAL_KEY, shift: bool) {
-        let Some(session) = &mut self.session else { return };
-        let count = session.shown.len();
+        let Some(session) = &self.session else { return };
+        let count = session.cards.len();
         let current = session.selected;
         let step = |forward: bool| match count {
             0 => 0,
@@ -153,19 +149,7 @@ impl Overlay {
             VK_HOME => self.select(0),
             VK_END => self.select(count.saturating_sub(1)),
             VK_DELETE => self.close_selected(),
-            VK_BACK => {
-                if session.query.pop().is_some() {
-                    self.filter();
-                }
-            }
-            _ => {
-                let Some(c) = typed_char(vk, shift) else { return };
-                if session.query.is_empty() && c == ' ' {
-                    return;
-                }
-                session.query.push(c);
-                self.filter();
-            }
+            _ => {}
         }
     }
 
@@ -205,7 +189,7 @@ impl Overlay {
     pub fn on_icon(&mut self, icon: Icon) {
         let _ = self.renderer.add_icon(&icon);
         let Some(session) = &self.session else { return };
-        let position = session.shown.iter().position(|&i| session.cards[i].task.hwnd.0 as isize == icon.hwnd);
+        let position = session.cards.iter().position(|c| c.task.hwnd.0 as isize == icon.hwnd);
         if let Some(i) = position {
             self.redraw_cards(&[i]);
         }
@@ -225,7 +209,7 @@ impl Overlay {
 
     fn select(&mut self, index: usize) {
         let Some(session) = &mut self.session else { return };
-        if index == session.selected || index >= session.shown.len() {
+        if index == session.selected || index >= session.cards.len() {
             return;
         }
         let old = std::mem::replace(&mut session.selected, index);
@@ -240,14 +224,6 @@ impl Overlay {
         }
     }
 
-    fn filter(&mut self) {
-        let Some(session) = &mut self.session else { return };
-        session.shown = session.matching();
-        session.selected = 0;
-        self.arrange(false);
-        self.redraw();
-    }
-
     fn tick(&mut self) {
         let Some(session) = &mut self.session else { return };
         // We can miss Alt being released, for example if the PC gets locked.
@@ -260,12 +236,11 @@ impl Overlay {
         }
         let selected = session.selected_window();
         session.cards.retain(|c| tasks::is_open(c.task.hwnd));
-        session.shown = session.matching();
         // Keep the same window selected, or else the one that took its place.
-        session.selected = (session.shown.iter())
-            .position(|&i| Some(session.cards[i].task.hwnd) == selected)
-            .unwrap_or(session.selected.min(session.shown.len().saturating_sub(1)));
-        self.arrange(true);
+        session.selected = (session.cards.iter())
+            .position(|c| Some(c.task.hwnd) == selected)
+            .unwrap_or(session.selected.min(session.cards.len().saturating_sub(1)));
+        self.arrange();
         self.redraw();
     }
 
@@ -300,7 +275,7 @@ impl Overlay {
             icons::load(missing, icon_size, hwnd);
         }
 
-        self.arrange(true);
+        self.arrange();
         unsafe {
             // Stay invisible until the first frame is drawn. We never take
             // focus, so also claim to be active or DWM drops the acrylic.
@@ -313,30 +288,25 @@ impl Overlay {
         hook::watch_mouse(true);
     }
 
-    /// Positions cards and previews. `resize` also refits the panel.
-    fn arrange(&mut self, resize: bool) {
+    /// Fits the panel to its cards and positions the previews.
+    fn arrange(&mut self) {
         let Some(session) = &mut self.session else { return };
         let Some(view) = &mut session.view else { return };
-        let aspects: Vec<f32> = session.shown.iter().map(|&i| session.cards[i].aspect()).collect();
-        if resize {
-            let RECT { left, top, right, bottom } = view.work;
-            let (work_w, work_h) = ((right - left) as f32, (bottom - top) as f32);
-            // Size the panel for every window, even while a filter hides some.
-            let all: Vec<f32> = session.cards.iter().map(Card::aspect).collect();
-            view.layout = Layout::new(&all, work_w * 0.92, work_h * 0.88, &view.metrics);
-            let (w, h) = (view.layout.width as i32, view.layout.height as i32);
-            let (x, y) = (left + (right - left - w) / 2, top + (bottom - top - h) / 2);
-            unsafe {
-                let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_NOREDRAW);
-            }
-            let _ = self.renderer.resize(w, h);
+        let RECT { left, top, right, bottom } = view.work;
+        let (work_w, work_h) = ((right - left) as f32, (bottom - top) as f32);
+        let aspects: Vec<f32> = session.cards.iter().map(Card::aspect).collect();
+        view.layout = Layout::new(&aspects, work_w * 0.92, work_h * 0.88, &view.metrics);
+        let (w, h) = (view.layout.width as i32, view.layout.height as i32);
+        let (x, y) = (left + (right - left - w) / 2, top + (bottom - top - h) / 2);
+        unsafe {
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_NOREDRAW);
         }
-        view.layout.place(&aspects, &view.metrics);
+        let _ = self.renderer.resize(w, h);
 
-        for (i, card) in session.cards.iter().enumerate() {
-            let Some(preview) = &card.preview else { continue };
-            let slot = session.shown.iter().position(|&s| s == i);
-            preview.place(slot.map(|s| view.metrics.thumb_area(view.layout.cards[s]).fit(preview.aspect)));
+        for (card, &bounds) in session.cards.iter().zip(&view.layout.cards) {
+            if let Some(preview) = &card.preview {
+                preview.place(view.metrics.thumb_area(bounds).fit(preview.aspect));
+            }
         }
     }
 
@@ -344,9 +314,9 @@ impl Overlay {
         self.draw(None);
     }
 
-    fn redraw_cards(&mut self, shown: &[usize]) {
+    fn redraw_cards(&mut self, cards: &[usize]) {
         let Some(view) = self.session.as_ref().and_then(|s| s.view.as_ref()) else { return };
-        let areas: Vec<Rect> = shown.iter().filter_map(|&i| view.layout.cards.get(i).copied()).collect();
+        let areas: Vec<Rect> = cards.iter().filter_map(|&i| view.layout.cards.get(i).copied()).collect();
         for area in areas {
             self.draw(Some(area));
         }
@@ -355,23 +325,19 @@ impl Overlay {
     fn draw(&mut self, area: Option<Rect>) {
         let Some(session) = &self.session else { return };
         let Some(view) = &session.view else { return };
-        let card = |&i: &usize| {
-            let card = &session.cards[i];
-            CardView {
-                hwnd: card.task.hwnd.0 as isize,
-                title: &card.task.title,
-                has_preview: card.preview.is_some(),
-            }
-        };
+        let cards = session.cards.iter().map(|card| CardView {
+            hwnd: card.task.hwnd.0 as isize,
+            title: &card.task.title,
+            has_preview: card.preview.is_some(),
+        });
         let scene = Scene {
             layout: &view.layout,
             metrics: &view.metrics,
             theme: &view.theme,
             opaque: view.opaque,
-            cards: session.shown.iter().map(card).collect(),
+            cards: cards.collect(),
             selected: session.selected,
             close_hot: view.close_hot,
-            query: &session.query,
         };
         let _ = self.renderer.draw(self.hwnd, &scene, area);
     }
@@ -379,11 +345,7 @@ impl Overlay {
 
 impl Session {
     fn selected_window(&self) -> Option<HWND> {
-        self.shown.get(self.selected).map(|&i| self.cards[i].task.hwnd)
-    }
-
-    fn matching(&self) -> Vec<usize> {
-        (0..self.cards.len()).filter(|&i| self.cards[i].task.matches(&self.query)).collect()
+        self.cards.get(self.selected).map(|c| c.task.hwnd)
     }
 }
 
@@ -410,9 +372,7 @@ impl Preview {
         }
     }
 
-    /// Moves the preview, or hides it when `at` is None.
-    fn place(&self, at: Option<Rect>) {
-        let r = at.unwrap_or_default();
+    fn place(&self, r: Rect) {
         let properties = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY,
             rcDestination: RECT {
@@ -422,7 +382,7 @@ impl Preview {
                 bottom: (r.y + r.h).round() as i32,
             },
             opacity: 255,
-            fVisible: at.is_some().into(),
+            fVisible: true.into(),
             ..Default::default()
         };
         unsafe {
@@ -441,22 +401,4 @@ impl Drop for Preview {
 
 fn set_attribute<T>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: &T) -> Result<()> {
     unsafe { DwmSetWindowAttribute(hwnd, attribute, value as *const T as *const c_void, size_of::<T>() as u32) }
-}
-
-/// The character a key types in the focused app's keyboard layout, ignoring
-/// the Alt that is being held.
-fn typed_char(vk: VIRTUAL_KEY, shift: bool) -> Option<char> {
-    let mut keys = [0u8; 256];
-    if shift {
-        keys[VK_SHIFT.0 as usize] = 0x80;
-    }
-    let mut buf = [0u16; 4];
-    let written = unsafe {
-        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
-        let scan = MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC);
-        // Flag 4 leaves the user's pending dead key alone.
-        ToUnicodeEx(vk.0 as u32, scan, &keys, &mut buf, 4, Some(layout))
-    };
-    let typed = buf.get(..usize::try_from(written).ok()?)?;
-    char::decode_utf16(typed.iter().copied()).next()?.ok().filter(|c| !c.is_control())
 }

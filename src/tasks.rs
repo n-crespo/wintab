@@ -15,14 +15,6 @@ use crate::hook;
 pub struct Task {
     pub hwnd: HWND,
     pub title: String,
-    /// Lowercase title and program name, for filtering.
-    haystack: String,
-}
-
-impl Task {
-    pub fn matches(&self, query: &str) -> bool {
-        query.to_lowercase().split_whitespace().all(|term| self.haystack.contains(term))
-    }
 }
 
 /// Lists windows, most recently used first.
@@ -134,11 +126,7 @@ fn describe(hwnd: HWND) -> Task {
     // This reads a cached copy, so a hung window cannot block us.
     let mut buf = [0u16; 512];
     let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
-    let title = String::from_utf16_lossy(&buf[..len as usize]);
-    let exe = exe_path(hwnd).unwrap_or_default();
-    let program = exe.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe");
-    let haystack = format!("{title} {program}").to_lowercase();
-    Task { hwnd, title, haystack }
+    Task { hwnd, title: String::from_utf16_lossy(&buf[..len as usize]) }
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {
