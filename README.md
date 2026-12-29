@@ -3,6 +3,8 @@
 A small Alt+Tab replacement for Windows, written in Rust. It shows live window
 previews or app icons in a macOS-style panel, and uses no CPU while idle.
 
+![wintab showing four open windows](assets/screenshot.png)
+
 ## Install
 
 With Rust and [just](https://github.com/casey/just) installed:
